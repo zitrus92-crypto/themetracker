@@ -28,18 +28,24 @@ export const FIELDS = {
   adr:   { label: "ADR % 20T",         unit: "%",     scale: 1,   kind: "num" },
   atr:   { label: "ATR % 14T",         unit: "%",     scale: 1,   kind: "num" },
   dh:    { label: "Abstand 52W-Hoch",  unit: "%",     scale: 1,   kind: "num" },
+  nb:    { label: "Handelstage",       unit: "T",     scale: 1,   kind: "num" },
   ind:   { label: "Industry",          unit: "",      scale: 1,   kind: "text" },
 };
+
+/** Unter so vielen Handelstagen gilt eine Aktie als jung (IPO-Ausnahme greift). */
+export const YOUNG_BARS = 252;
+const IPO_DEFAULT = new Set(["d200", "s200", "as1w", "as1m", "as3m", "as6m", "as12m"]);
 
 const AS_FROM = { as1w: "p1w", as1m: "p1m", as3m: "p3m", as6m: "p6m", as12m: "p12m" };
 
 /** Deepvue-Vorlage aus dem Screenshot ("Include Type: Stocks" ist durch das Universum erfüllt). */
 export function defaultGroups() {
-  const f = (field, op, value) => ({ field, op, value, on: true });
+  const f = (field, op, value, ipo = false) => ({ field, op, value, on: true, ipo });
+  // IPO-Ausnahme dort, wo junge Aktien prinzipiell keinen Wert haben (SMA 200, AS).
   return [
     { mode: "all", filters: [f("mcap", ">", 1), f("dv20", ">", 50)] },
-    { mode: "any", filters: [f("d200", ">", 0), f("s200", ">", 0)] },
-    { mode: "any", filters: [f("as1w", ">", 85), f("as1m", ">", 85), f("as3m", ">", 85), f("as6m", ">", 85)] },
+    { mode: "any", filters: [f("d200", ">", 0, true), f("s200", ">", 0, true)] },
+    { mode: "any", filters: [f("as1w", ">", 85, true), f("as1m", ">", 85, true), f("as3m", ">", 85, true), f("as6m", ">", 85, true)] },
     { mode: "any", filters: [f("adr", ">", 6), f("atr", ">", 6)] },
   ];
 }
@@ -61,6 +67,8 @@ export function sanitizeGroups(g) {
       op: FIELDS[f.field].kind === "text" ? "contains" : f.op === "<" ? "<" : ">",
       value: FIELDS[f.field].kind === "text" ? String(f.value ?? "") : numOrBlank(f.value),
       on: f.on !== false,
+      // Ohne Angabe (vor 2026-11-29 gespeichert): Standard je Feld wie in der Vorlage.
+      ipo: f.ipo === undefined ? IPO_DEFAULT.has(f.field) : f.ipo === true,
     })),
   }));
   return out.length ? out : defaultGroups();
@@ -98,7 +106,7 @@ function passes(row, f) {
   const def = FIELDS[f.field];
   const v = row[f.field];
   if (def.kind === "text") return v != null && String(v).toLowerCase().includes(String(f.value).toLowerCase());
-  if (!isNum(v)) return false;
+  if (!isNum(v)) return !!f.ipo && isNum(row.nb) && row.nb < YOUNG_BARS;
   const t = Number(f.value) * def.scale;
   return f.op === "<" ? v < t : v > t;
 }

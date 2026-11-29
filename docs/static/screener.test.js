@@ -64,7 +64,7 @@ test("applyGroups: Textfilter Industry und leerer Wert", () => {
 test("sanitizeGroups: Müll raus, leer -> Vorlage", () => {
   assert.deepEqual(sanitizeGroups(null), defaultGroups());
   const g = sanitizeGroups([{ mode: "x", filters: [{ field: "nope" }, { field: "adr", op: "<", value: "5" }] }]);
-  assert.deepEqual(g, [{ mode: "all", filters: [{ field: "adr", op: "<", value: 5, on: true }] }]);
+  assert.deepEqual(g, [{ mode: "all", filters: [{ field: "adr", op: "<", value: 5, on: true, ipo: false }] }]);
 });
 
 test("sortRows: absteigend, fehlende Werte ans Ende; Text", () => {
@@ -124,4 +124,26 @@ test("sanitizeSort: Müll -> Standard, altes Einzelformat wird übernommen", () 
   assert.deepEqual(sanitizeSort({ key: "rs", dir: "asc" }), [{ key: "rs", dir: "asc" }]);
   assert.deepEqual(sanitizeSort([{ key: "sym", dir: "asc" }, { key: "rs", dir: "zz" }]),
     [{ key: "sym", dir: "asc" }, { key: "rs", dir: "desc" }]);
+});
+
+test("IPO-Ausnahme: junge Aktie ohne Wert besteht den Filter, alte mit Lücke nicht", () => {
+  const rows = [
+    { sym: "YOUNG", d200: null, nb: 6 },
+    { sym: "OLDGAP", d200: null, nb: 400 },
+    { sym: "UP", d200: 5, nb: 400 },
+    { sym: "DOWN", d200: -5, nb: 400 },
+  ];
+  const f = (ipo) => [{ mode: "all", filters: [{ field: "d200", op: ">", value: 0, on: true, ipo }] }];
+  assert.deepEqual(applyGroups(rows, f(false)).map((r) => r.sym), ["UP"]);
+  assert.deepEqual(applyGroups(rows, f(true)).map((r) => r.sym), ["YOUNG", "UP"]);
+  // Ausnahme bleibt bei sanitize erhalten, Vorlage hat sie in Gruppe 2 und 3
+  assert.equal(sanitizeGroups(f(true))[0].filters[0].ipo, true);
+  // alte gespeicherte Filter ohne ipo-Angabe: Standard je Feld (SMA 200/Steigung/AS an, sonst aus)
+  assert.equal(sanitizeGroups([{ mode: "all", filters: [{ field: "d200", op: ">", value: 0 }] }])[0].filters[0].ipo, true);
+  assert.equal(sanitizeGroups([{ mode: "all", filters: [{ field: "mcap", op: ">", value: 1 }] }])[0].filters[0].ipo, false);
+  assert.equal(sanitizeGroups([{ mode: "all", filters: [{ field: "d200", op: ">", value: 0, ipo: false }] }])[0].filters[0].ipo, false);
+  const g = defaultGroups();
+  assert.ok(g[1].filters.every((x) => x.ipo) && g[2].filters.every((x) => x.ipo));
+  assert.ok(g[0].filters.every((x) => !x.ipo) && g[3].filters.every((x) => !x.ipo));
+  assert.equal(FIELDS.nb.label, "Handelstage");
 });

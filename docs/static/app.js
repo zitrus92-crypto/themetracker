@@ -4513,6 +4513,7 @@ function scrPanelHtml(de) {
           ${def.kind === "text"
             ? `<span class="scr-op scr-op--static">∋</span>`
             : `<button class="scr-op" data-scr="op" data-g="${gi}" data-f="${fi}" title="${de ? "Operator umschalten" : "Toggle operator"}">${f.op === "<" ? "&lt;" : "&gt;"}</button>`}
+          <button class="scr-ipo-tg${f.ipo ? " on" : ""}" data-scr="ipo" data-g="${gi}" data-f="${fi}" title="${de ? `IPO-Ausnahme: junge Aktien (< ${_SCR.YOUNG_BARS} Handelstage) ohne Wert bestehen diesen Filter` : `IPO exception: young stocks (< ${_SCR.YOUNG_BARS} trading days) without a value pass this filter`}">IPO</button>
           <span class="scr-val"><input data-scr="val" data-g="${gi}" data-f="${fi}" value="${esc(String(f.value ?? ""))}" ${def.kind === "text" ? "" : `inputmode="decimal"`} aria-label="${esc(def.label)}">${def.unit ? `<em>${esc(def.unit)}</em>` : ""}</span>
           <button class="scr-x" data-scr="delfilter" data-g="${gi}" data-f="${fi}" title="${de ? "Filter entfernen" : "Remove filter"}">✕</button>
         </div>`;
@@ -4539,6 +4540,12 @@ let _scrNoCap = null, _scrNoCapSrc = null;
 function scrNoCap() {
   if (_scrNoCapSrc !== _scrRows) { _scrNoCap = _scrRows.filter((r) => r.mcap == null).length; _scrNoCapSrc = _scrRows; }
   return _scrNoCap;
+}
+
+// Badge für junge Aktien: zeigt, warum Werte fehlen bzw. die IPO-Ausnahme greift.
+function scrIpoBadge(r, de) {
+  return r.nb != null && r.nb < _SCR.YOUNG_BARS
+    ? ` <span class="scr-ipo" title="${de ? `Erst ${r.nb} Handelstage – $-Vol/ADR/ATR seit IPO, SMA 200 und AS teils ohne Wert` : `Only ${r.nb} trading days – $ vol/ADR/ATR since IPO, SMA 200 and AS partly without value`}">IPO · ${r.nb} T</span>` : "";
 }
 
 function scrResultsHtml(de) {
@@ -4572,7 +4579,7 @@ function scrResultsHtml(de) {
   const body = _scrLast.map((r) => {
     const rs = ipRsAttrs(r.sym, v);
     return `<tr>${SCR_COLS.map(([k]) => k === "sym"
-      ? `<td class="scr-td--l"><a class="lead-name${rs.cls}" href="${finvizQuoteUrl(r.sym)}" target="_blank" rel="noopener" title="${esc(`${r.tv} · ${rs.title}`)}">${esc(r.sym)}</a></td>`
+      ? `<td class="scr-td--l"><a class="lead-name${rs.cls}" href="${finvizQuoteUrl(r.sym)}" target="_blank" rel="noopener" title="${esc(`${r.tv} · ${rs.title}`)}">${esc(r.sym)}</a>${scrIpoBadge(r, de)}</td>`
       : k === "ind" ? `<td class="scr-td--l ip-ind" title="${esc(r.ind ?? "")}">${esc(r.ind ?? "—")}</td>`
       : `<td>${scrFmt(k, r[k])}</td>`).join("")}</tr>`;
   }).join("");
@@ -4580,7 +4587,7 @@ function scrResultsHtml(de) {
     ? `<p class="ip-hint">${de ? "Keine Treffer – Filter lockern." : "No matches – loosen the filters."}</p>`
     : v.charts
       ? ipChartsHtml(_scrLast.map((r) => ({ sym: r.sym, tv: r.tv,
-          extra: `AS 3M ${r.as3m ?? "—"} · ${r.ind ? esc(r.ind) : ""}` })), v)
+          extra: `${scrIpoBadge(r, de)} AS 3M ${r.as3m ?? "—"} · ${r.ind ? esc(r.ind) : ""}` })), v)
       : `<div class="table-scroll scr-table-wrap"><table class="lead-table scr-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   return `<div class="scr-results__head">
       <div class="scr-count"><b>${_scrLast.length}</b> <span class="lead-dim">${de ? "Treffer von" : "matches of"} ${_scrRows.length} · ${de ? "Sortierung" : "sorted by"} ${sortTxt}${isDefault ? "" : ` <button class="scr-sortreset" data-scrsortreset title="${de ? "Sortierung zurücksetzen (AS 1M, dann AS 3M)" : "Reset sort (AS 1M, then AS 3M)"}">✕</button>`}${scrNoCap() ? ` · ${de ? `Market Cap fehlt für ${scrNoCap()} Aktien (fallen bei Market-Cap-Filtern durch)` : `market cap missing for ${scrNoCap()} stocks (fail market-cap filters)`}` : ""}</span></div>
@@ -4693,12 +4700,16 @@ function wireScr(box, de) {
       };
       return;
     }
+    if (kind === "ipo") {
+      el.onclick = () => { const [g, fi] = at(el); g.filters[fi].ipo = !g.filters[fi].ipo; el.classList.toggle("on", g.filters[fi].ipo); scrSave(); scrRefreshResults(box, de); };
+      return;
+    }
     if (kind === "on") { el.onchange = () => { const [g, fi] = at(el); g.filters[fi].on = el.checked; el.closest(".scr-filter").classList.toggle("scr-filter--off", !el.checked); scrSave(); scrRefreshResults(box, de); }; return; }
     if (kind === "addfilter") {
       el.onchange = () => {
         const k = el.value; if (!k) return;
         const def = _SCR.FIELDS[k];
-        _scrGroups[+el.dataset.g].filters.push({ field: k, op: def.kind === "text" ? "contains" : ">", value: def.kind === "text" ? "" : "", on: true });
+        _scrGroups[+el.dataset.g].filters.push({ field: k, op: def.kind === "text" ? "contains" : ">", value: "", on: true, ipo: false });
         rerenderAll();
       };
       return;

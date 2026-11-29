@@ -1121,3 +1121,14 @@ details.wp-details { margin-bottom: 18px; }
   padding: 4px 6px; font-size: 12.5px; max-width: 130px;
 }
 @media (max-width: 700px) { .scr-sortbar { display: flex; } }
+/* AS Rating: IPO-Ausnahme je Filter + Badge junger Aktien */
+.scr-ipo-tg {
+  border: 1px dashed var(--border); background: transparent; color: var(--text-dim); font-size: 9.5px;
+  font-weight: 700; letter-spacing: .04em; padding: 2px 5px; border-radius: 5px; cursor: pointer; flex-shrink: 0;
+}
+.scr-ipo-tg:hover { border-color: var(--accent); color: var(--text); }
+.scr-ipo-tg.on { border-style: solid; border-color: #a78bfa; color: #c4b5fd; background: #7c3aed22; }
+.scr-ipo {
+  display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 700; padding: 1px 6px;
+  border-radius: 999px; background: #7c3aed22; color: #c4b5fd; border: 1px solid #7c3aed66; white-space: nowrap;
+}
