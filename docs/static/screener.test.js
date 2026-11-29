@@ -208,11 +208,11 @@ test("Vorlage Bull Snort (Oliver Kell)", () => {
   assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK"]);
   assert.equal(PRESETS.kell.label, "Bull Snort (Oliver Kell)");
   assert.ok(FIELDS.bs_last && FIELDS.bs_n && FIELDS.dvd.scale === 1e6);
-  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "corsellis", "triggers", "leaders136", "weinstein", "liquid", "kell"]);
+  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "triggers", "leaders136", "weinstein", "liquid", "kell"]);
 });
 
-test("Vorlage Leader an Key-MA (Corsellis): $-Vol, ADR, RS, EMA-Trend, 1× ADR um EMA 10/21/50", () => {
-  const g = PRESETS.corsellis.groups();
+test("Key-MA-Gruppen der Trigger-Vorlage: $-Vol, ADR, RS, EMA-Trend, 1× ADR um EMA 10/21/50", () => {
+  const g = PRESETS.triggers.groups().slice(0, 4);
   // m_* = (MA / Kurs - 1) * 100; Aufwärtstrend: EMA 10 > 21 > 50
   const ok = { dv20: 60e6, adr: 5, rs: 90, as3m: 50, m_e10: -1, m_e21: -6, m_e50: -12, nb: 400 };
   const rows = [
@@ -226,8 +226,6 @@ test("Vorlage Leader an Key-MA (Corsellis): $-Vol, ADR, RS, EMA-Trend, 1× ADR u
     { sym: "E21", ...ok, m_e10: 6, m_e21: 2, m_e50: -8 },
   ];
   assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK", "AS", "E21"]);
-  // Kerzen-Trigger-Gruppe ist standardmäßig aus, Felder vorhanden
-  assert.ok(g[4].filters.every((f) => !f.on));
   assert.ok(FIELDS.ins && FIELDS.rngadr && FIELDS.lsr && FIELDS.gdr);
   assert.ok(MA_OPTS.some(([k]) => k === "m_e65"));
 });

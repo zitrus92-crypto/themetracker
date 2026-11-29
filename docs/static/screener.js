@@ -124,31 +124,28 @@ export function applyHeat(rows, heat) {
   return rows;
 }
 
+/** Leader an Key-MA (Jack Corsellis): RS-Leader mit intaktem EMA-Trend, Kurs höchstens 1× ADR um EMA 10/21/50. */
+function keyMaGroups() {
+  const f = (field, op, value, ipo = false, on = true) => ({ field, op, value, on, ipo });
+  const cmp = (a, b) => ({ field: "macmp", a, op: ">", b, value: "", on: true, ipo: false });
+  const near = (a) => ({ field: "near", a, unit: "adr", op: "<", value: 1, on: true, ipo: false });
+  return [
+    { mode: "all", filters: [f("dv20", ">", 50), f("adr", ">", 4.5)] },
+    { mode: "any", filters: [f("rs", ">", 85), f("as3m", ">", 90, true)] },
+    { mode: "all", filters: [cmp("m_e10", "m_e21"), cmp("m_e21", "m_e50")] },
+    { mode: "any", filters: [near("m_e10"), near("m_e21"), near("m_e50")] },
+  ];
+}
+
 /** Eingebaute Vorlagen (nicht löschbar). */
 export const PRESETS = {
   deepvue: { label: "Standard", groups: () => defaultGroups() },
-  corsellis: {
-    label: "Leader an Key-MA (Corsellis)",
-    // Jack Corsellis: RS-Leader mit intaktem EMA-Trend, Kurs höchstens 1× ADR um EMA 10/21/50.
-    // Letzte Gruppe: Kerzen-Trigger (TB / SDT / GDR), standardmäßig aus – bei Bedarf einschalten.
-    groups: () => {
-      const f = (field, op, value, ipo = false, on = true) => ({ field, op, value, on, ipo });
-      const cmp = (a, b) => ({ field: "macmp", a, op: ">", b, value: "", on: true, ipo: false });
-      const near = (a) => ({ field: "near", a, unit: "adr", op: "<", value: 1, on: true, ipo: false });
-      return [
-        { mode: "all", filters: [f("dv20", ">", 50), f("adr", ">", 4.5)] },
-        { mode: "any", filters: [f("rs", ">", 85), f("as3m", ">", 90, true)] },
-        { mode: "all", filters: [cmp("m_e10", "m_e21"), cmp("m_e21", "m_e50")] },
-        { mode: "any", filters: [near("m_e10"), near("m_e21"), near("m_e50")] },
-        { mode: "any", filters: [f("ins", ">", 0, false, false), f("lsr", ">", 2, false, false), f("gdr", ">", 0, false, false)] },
-      ];
-    },
-  },
   triggers: {
     label: "Trigger heute: TB · SDT · GDR (Corsellis)",
-    // Leader an Key-MA wie "corsellis", dazu mindestens ein Kerzen-Trigger am letzten Handelstag.
+    // Ausführbar am nächsten Tag: Leader an Key-MA mit Kerzen-Trigger am letzten Handelstag
+    // (Buy Stop Limit über dem Hoch der Trigger-Kerze).
     groups: () => {
-      const g = PRESETS.corsellis.groups().slice(0, 4);
+      const g = keyMaGroups();
       const on = (field) => ({ field, op: ">", value: 0, on: true, ipo: false });
       return [...g, { mode: "any", filters: [on("tb"), on("sdt"), on("gdr")] }];
     },
