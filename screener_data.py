@@ -11,6 +11,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
 from datetime import date
 
+import glb
+
 SCREEN_CFG = {
     "PERF": {"p1w": 5, "p1m": 21, "p3m": 63, "p6m": 126, "p12m": 252},
     "DVOL": {"dv20": 20, "dv50": 50},
@@ -20,7 +22,13 @@ SCREEN_CFG = {
     "ADR_BARS": 20,
     "ATR_BARS": 14,
     "HIGH_BARS": 252,
-    "MIN_SINCE_IPO": 5,     # junge Aktien: $-Vol/ADR/ATR ueber vorhandene Bars ab 5 Tagen
+    "MIN_SINCE_IPO": 5,
+    # Weinstein (Wochenschluesse, angebrochene Woche ignoriert)
+    "W_SMA": 30, "W_SLOPE": 4, "MRS_WEEKS": 52,
+    "FLAT_PCT": 0.5,        # |Steigung SMA30W ueber 4 Wochen| darunter = flach (Stage 1/3)
+    "EARLY_WEEKS": 13, "EARLY_MAX_PCT": 15.0,
+    "PRIOR_RISE_WEEKS": 26, "PRIOR_RISE_PCT": 10.0,   # flach nach Anstieg -> Stage 3
+    "EMA": [8, 10, 20, 21, 50], "SMA_D": [10, 20, 50, 150, 200], "SMA_W": [10, 30, 40],     # junge Aktien: $-Vol/ADR/ATR ueber vorhandene Bars ab 5 Tagen
     "SHARES_MAX_AGE_DAYS": 7,
     "SHARES_MIN_COVERAGE": 0.5,
     "SHARES_WORKERS": 4,
@@ -28,8 +36,11 @@ SCREEN_CFG = {
     "SHARES_RETRY_SLEEP": 30,     # Sekunden Pause vor dem 2. Durchgang
 }
 
+MA_KEYS = ["m_e8", "m_e10", "m_e20", "m_e21", "m_e50", "m_s10", "m_s20", "m_s50", "m_s150",
+           "m_s200", "m_w10", "m_w30", "m_w40"]
 FIELDS = ["px", "p1w", "p1m", "p3m", "p6m", "p12m", "dv20", "dv50",
-          "d50", "d200", "s200", "adr", "atr", "dh", "nb"]
+          "d50", "d200", "s200", "adr", "atr", "dh", "nb",
+          "w30", "w30s", "w30t", "mrs", "stage"] + MA_KEYS
 
 
 def _win(x, n, end=None):
@@ -45,7 +56,7 @@ def _r(x, d=2):
     return None if x is None else round(x, d)
 
 
-def metrics(c, h, l, v, cfg=SCREEN_CFG):
+def metrics(c, h, l, v, cfg=SCREEN_CFG, dates=None, bench=None):
     """Kennzahlen am letzten Bar oder None (kein letzter Close).
 
     Junge Aktien (Historie kuerzer als das Fenster, davor nur None = IPO):
@@ -92,6 +103,97 @@ def metrics(c, h, l, v, cfg=SCREEN_CFG):
         out["atr"] = None
     hh = [x for x in h[-cfg["HIGH_BARS"]:] if x is not None]
     out["dh"] = _r((last / max(hh) - 1) * 100) if hh else None
+    out.update(weinstein(dates, c, bench, cfg))
+    out.update(ma_values(dates, c, cfg))
+    return out
+
+
+def _ema_last(x, n):
+    """EMA(n) am letzten Wert; braucht >= 2n Werte (Einschwingen), Seed = SMA der ersten n."""
+    if len(x) < 2 * n:
+        return None
+    a = 2.0 / (n + 1)
+    e = sum(x[:n]) / n
+    for val in x[n:]:
+        e = a * val + (1 - a) * e
+    return e
+
+
+def _trailing(c):
+    """Zusammenhaengende gueltige Schluesse am Ende der Reihe."""
+    out = []
+    for x in reversed(c):
+        if x is None:
+            break
+        out.append(x)
+    return out[::-1]
+
+
+def _weekly_closes(dates, c):
+    """Wochenschluesse (letzter gueltiger Close je ISO-Woche), nur abgeschlossene Wochen."""
+    wc, _, done = glb.weekly(dates, c, None)
+    return wc if done else wc[:-1], glb._week_groups(dates, c, None)
+
+
+def weinstein(dates, c, bench, cfg=SCREEN_CFG):
+    """Stage-Kennzahlen auf Wochenbasis (eigene Auslegung nach Stan Weinstein)."""
+    out = {"w30": None, "w30s": None, "w30t": None, "mrs": None, "stage": None}
+    if not dates:
+        return out
+    wc, groups = _weekly_closes(dates, c)
+    n, s = cfg["W_SMA"], cfg["W_SLOPE"]
+    if len(wc) < n + s:
+        return out
+    sma = [sum(wc[i - n + 1:i + 1]) / n for i in range(n - 1, len(wc))]
+    now, prev = sma[-1], sma[-1 - s]
+    out["w30"] = _r((wc[-1] / now - 1) * 100)
+    out["w30s"] = _r((now / prev - 1) * 100)
+    t = 0
+    for k in range(len(sma) - 1, 0, -1):
+        if sma[k] > sma[k - 1]:
+            t += 1
+        else:
+            break
+    out["w30t"] = t
+    if bench:
+        b_keys = {}
+        for key, bc, *_ in glb._week_groups(dates, bench, None):
+            b_keys[key] = bc
+        keys = [g[0] for g in groups][:len(wc)]
+        ratio = [x / b_keys[k] for x, k in zip(wc, keys) if b_keys.get(k)]
+        m = cfg["MRS_WEEKS"]
+        if len(ratio) >= m:
+            out["mrs"] = _r((ratio[-1] / (sum(ratio[-m:]) / m) - 1) * 100)
+    flat = abs(out["w30s"]) < cfg["FLAT_PCT"]
+    above = out["w30"] > 0
+    if not flat and out["w30s"] > 0 and above:
+        early = t <= cfg["EARLY_WEEKS"] and out["w30"] <= cfg["EARLY_MAX_PCT"]
+        out["stage"] = "2 früh" if early else "2 spät"
+    elif not flat and out["w30s"] < 0 and not above:
+        out["stage"] = "4"
+    elif flat:
+        pr = cfg["PRIOR_RISE_WEEKS"]
+        risen = len(sma) > pr and now > sma[-1 - pr] * (1 + cfg["PRIOR_RISE_PCT"] / 100)
+        out["stage"] = "3" if risen else "1"
+    else:
+        # steigende Linie, Kurs darunter -> Topbildung (3); fallende Linie, Kurs darueber -> Bodenbildung (1)
+        out["stage"] = "3" if out["w30s"] > 0 else "1"
+    return out
+
+
+def ma_values(dates, c, cfg=SCREEN_CFG):
+    """MAs relativ zum Kurs: (MA / Kurs - 1) * 100. Groesserer Wert = hoeherer MA."""
+    tr = _trailing(c)
+    last = c[-1]
+    out = {}
+    for n in cfg["EMA"]:
+        e = _ema_last(tr, n)
+        out[f"m_e{n}"] = _r((e / last - 1) * 100) if e else None
+    for n in cfg["SMA_D"]:
+        out[f"m_s{n}"] = _r((sum(tr[-n:]) / n / last - 1) * 100) if len(tr) >= n else None
+    wc = _weekly_closes(dates, c)[0] if dates else []
+    for n in cfg["SMA_W"]:
+        out[f"m_w{n}"] = _r((sum(wc[-n:]) / n / last - 1) * 100) if len(wc) >= n else None
     return out
 
 

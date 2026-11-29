@@ -143,5 +143,87 @@ class TestBuildOut(unittest.TestCase):
         self.assertEqual(out["data_date"], "2026-11-27")
 
 
+
+
+def bdays(n, start="2024-12-02"):
+    """n Handelstage Mo–Fr ab einem Montag (ohne Feiertage)."""
+    import datetime as dt
+    d, out = dt.date.fromisoformat(start), []
+    while len(out) < n:
+        if d.weekday() < 5:
+            out.append(d.isoformat())
+        d += dt.timedelta(days=1)
+    return out
+
+
+def weekly_path(weekly_closes, dates):
+    """Tagesschlüsse: jeder Tag einer Woche = Wochenwert (Freitag = Wochenschluss)."""
+    import datetime as dt
+    keys, c = [], []
+    for d in dates:
+        k = dt.date.fromisoformat(d).isocalendar()[:2]
+        if not keys or keys[-1] != k:
+            keys.append(k)
+        c.append(weekly_closes[min(len(keys) - 1, len(weekly_closes) - 1)])
+    return c
+
+
+class TestWeinstein(unittest.TestCase):
+    def setUp(self):
+        self.dates = bdays(100 * 5)          # 100 Wochen, endet an einem Freitag
+
+    def _m(self, wk):
+        c = weekly_path(wk, self.dates)
+        h = [x * 1.01 for x in c]
+        l = [x * 0.99 for x in c]
+        v = [1_000_000] * len(c)
+        spy = weekly_path([100.0] * 100, self.dates)
+        return sd.metrics(c, h, l, v, dates=self.dates, bench=spy)
+
+    def test_early_stage2_after_base(self):
+        # 88 Wochen Basis bei 50, dann 12 Wochen Anstieg auf 56 (SMA 30W dreht frisch)
+        wk = [50.0] * 88 + [50.0 + 0.5 * i for i in range(1, 13)]
+        m = self._m(wk)
+        self.assertGreater(m["w30"], 0)
+        self.assertLessEqual(m["w30"], 15)
+        self.assertGreater(m["w30s"], 0)
+        self.assertLessEqual(m["w30t"], 13)
+        self.assertGreater(m["mrs"], 0)
+        self.assertEqual(m["stage"], "2 früh")
+
+    def test_late_stage2(self):
+        wk = [20.0 + 1.0 * i for i in range(100)]      # läuft seit 100 Wochen
+        m = self._m(wk)
+        self.assertEqual(m["stage"], "2 spät")
+        self.assertGreater(m["w30t"], 13)
+
+    def test_stage4(self):
+        wk = [200.0 - 1.0 * i for i in range(100)]
+        self.assertEqual(self._m(wk)["stage"], "4")
+
+    def test_stage1_flat(self):
+        wk = [50.0 + (0.3 if i % 2 else -0.3) for i in range(100)]
+        self.assertEqual(self._m(wk)["stage"], "1")
+
+    def test_ma_values_relative_to_price(self):
+        wk = [20.0 + 1.0 * i for i in range(100)]
+        m = self._m(wk)
+        # Aufwärtstrend: kurze MAs näher am Kurs als lange -> m_s20 > m_s200 (weniger negativ)
+        self.assertLess(m["m_s200"], m["m_s20"])
+        self.assertLess(m["m_e50"], m["m_e10"])
+        self.assertLess(m["m_w30"], m["m_w10"])
+        for k in ("m_e8", "m_e10", "m_e20", "m_e21", "m_e50", "m_s10", "m_s20", "m_s50", "m_s150", "m_s200", "m_w10", "m_w30", "m_w40"):
+            self.assertIn(k, m)
+
+    def test_short_history_none(self):
+        dates = self.dates[-30:]
+        c = [10.0 + i for i in range(30)]
+        m = sd.metrics(c, c, c, [1] * 30, dates=dates, bench=[100.0] * 30)
+        self.assertIsNone(m["w30"])
+        self.assertIsNone(m["stage"])
+        self.assertIsNone(m["m_s200"])
+        self.assertIsNotNone(m["m_s20"])
+
+
 if __name__ == "__main__":
     unittest.main()
