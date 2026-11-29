@@ -160,6 +160,35 @@ class TestWriteOrder(unittest.TestCase):
             self.assertTrue((d / "b.json").exists())
 
 
+class TestPublicThemeEtfsOnly(unittest.TestCase):
+    """Oeffentliche Seite: nur theme_etfs.json schreiben, keine Einzelaktien-Dateien."""
+    def test_write_theme_etfs_writes_only_etf_file(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            etf = {"date": "2026-11-30", "rows": {}}
+            fake = ({"c": 1}, {"tickers": {}}, {"tickers": {}}, {"rows": {}}, {"rows": {}}, {"s": 1}, etf, {"e": 1})
+            with mock.patch.object(leaders, "build_leaders", return_value=fake) as b,                  mock.patch.object(leaders, "DATA_DIR", d),                  mock.patch.object(leaders, "THEME_ETF_PATH", d / "theme_etfs.json"):
+                out = leaders.write_theme_etfs({"T": {}})
+            b.assert_called_once_with({"T": {}}, None, leaders.LEADERS_CONFIG)   # ohne Industries
+            self.assertEqual(out, etf)
+            self.assertEqual([p.name for p in d.iterdir()], ["theme_etfs.json"])
+
+    def test_write_theme_etfs_none_keeps_old_file(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "theme_etfs.json").write_text("alt")
+            fake = (None,) * 6 + (None, None)
+            with mock.patch.object(leaders, "build_leaders", return_value=fake),                  mock.patch.object(leaders, "DATA_DIR", d),                  mock.patch.object(leaders, "THEME_ETF_PATH", d / "theme_etfs.json"):
+                self.assertIsNone(leaders.write_theme_etfs({}))
+            self.assertEqual((d / "theme_etfs.json").read_text(), "alt")
+
+
 class TestGlbIntegration(unittest.TestCase):
     def test_fetch_monthly_whole_failure_returns_none(self):
         import sys

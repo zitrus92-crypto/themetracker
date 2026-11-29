@@ -707,5 +707,25 @@ def write_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
     return bars_out
 
 
+def write_theme_etfs(themes: dict, cfg: dict = LEADERS_CONFIG) -> dict | None:
+    """Oeffentliche Seite: nur docs/data/theme_etfs.json schreiben.
+
+    Einzelaktien-Dateien (Leaders, IPO, GLB, Screener, Bull Snorts) liegen nur noch
+    im privaten Repo trading-desk. Ohne Industries entfaellt auch der breite
+    RS-Download und der Aktienanzahl-Cache. None -> alte Datei bleibt.
+    """
+    etf_out = build_leaders(themes, None, cfg)[6]
+    if etf_out is None:
+        return None
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    THEME_ETF_PATH.write_text(json.dumps(etf_out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print("    Saved theme_etfs.json")
+    return etf_out
+
+
+def load_existing_theme_etfs() -> dict | None:
+    return _read_json(THEME_ETF_PATH)
+
+
 def load_existing_bars() -> dict | None:
     return _read_json(BARS_PATH)

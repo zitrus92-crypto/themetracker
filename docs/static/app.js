@@ -5491,7 +5491,7 @@ async function loadData() {
       if (tetfVisible()) renderEtfThemeTab();
       _bsData = null; _bsFailed = false;
       _ipoData = null; _ipoFailed = false;   // IPO-Datei beim naechsten Zeichnen frisch holen
-      if (_inPlaySub !== "main" && !document.querySelector('[data-panel="lab"]')?.classList.contains("hidden")) (_inPlaySub === "glb" ? renderGlbTab() : _inPlaySub === "as" ? renderScrTab() : renderInPlaySub());
+      if (_inPlaySub !== "main" && document.querySelector('[data-panel="lab"]') && !document.querySelector('[data-panel="lab"]').classList.contains("hidden")) (_inPlaySub === "glb" ? renderGlbTab() : _inPlaySub === "as" ? renderScrTab() : renderInPlaySub());
     } else {
       document.getElementById("etf-loading").classList.add("hidden");
       document.getElementById("etf-error").textContent = t("etfNoData");
