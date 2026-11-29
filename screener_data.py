@@ -28,7 +28,9 @@ SCREEN_CFG = {
     "FLAT_PCT": 0.5,        # |Steigung SMA30W ueber 4 Wochen| darunter = flach (Stage 1/3)
     "EARLY_WEEKS": 13, "EARLY_MAX_PCT": 15.0,
     "GDR_TOL": 0.2,         # Gap Down Reversal: Schluss darf so viel % unter Vortagesschluss liegen (Meeting Lines)
-    "LSR_CAP": 99.0,        # Unterer Schatten / Koerper bei Doji (Koerper ~0) gedeckelt
+    "LSR_CAP": 99.0,
+    # Pinbar (Liberty Signal "Leading Stocks pinbar"): Kerze + Einstiegsbedingungen
+    "PIN": {"BODY_MAX": 33.0, "SWIPE": 6, "EMA": 8, "HEAD_BARS": 15, "STOP_MIN": 2.0},        # Unterer Schatten / Koerper bei Doji (Koerper ~0) gedeckelt
     "PRIOR_RISE_WEEKS": 26, "PRIOR_RISE_PCT": 10.0,   # flach nach Anstieg -> Stage 3
     # Bull Snort (Oliver Kell, Deepvue-Scan): alle Regeln am selben Tag
     "BULL_SNORT": {"DAYS": 20, "MIN_PX": 5.0, "RV": 3.0, "RV_BARS": 20, "CHG": 3.0,
@@ -47,7 +49,7 @@ FIELDS = ["px", "p1w", "p1m", "p3m", "p6m", "p12m", "dv20", "dv50",
           "d50", "d200", "s200", "adr", "atr", "dh", "nb",
           "w30", "w30s", "w30t", "mrs", "stage",
           "chg1d", "rv20", "dvd", "dcr", "bs_last", "bs_n",
-          "ins", "rngadr", "lsr", "gdr"] + MA_KEYS
+          "ins", "rngadr", "lsr", "gdr", "pin", "stp"] + MA_KEYS
 
 
 def _win(x, n, end=None):
@@ -220,7 +222,7 @@ def candle_values(o, c, h, l, adr, cfg=SCREEN_CFG):
     gdr    = Gap Down Reversal, 1/0: Vortag rot, Eroeffnung unter Vortagesschluss,
              Tag gruen, Schluss mindestens auf Vortagesschluss (GDR_TOL Toleranz).
     Fehlende Daten -> None."""
-    out = {"ins": None, "rngadr": None, "lsr": None, "gdr": None}
+    out = {"ins": None, "rngadr": None, "lsr": None, "gdr": None, "pin": None, "stp": None}
     n = len(c)
     if n < 1 or None in (c[-1], h[-1], l[-1]):
         return out
@@ -236,9 +238,38 @@ def candle_values(o, c, h, l, adr, cfg=SCREEN_CFG):
     if h[-1] > l[-1]:
         cap = cfg["LSR_CAP"]
         out["lsr"] = _r(min(cap, low_sh / body)) if body > 0 else (cap if low_sh > 0 else 0.0)
+    out.update(pin_values(op, c, h, l, cfg))
     if n >= 2 and o[-2] is not None and c[-2] is not None:
         out["gdr"] = int(c[-2] < o[-2] and op < c[-2] and c[-1] > op
                          and c[-1] >= c[-2] * (1 - cfg["GDR_TOL"] / 100))
+    return out
+
+
+def pin_values(op, c, h, l, cfg=SCREEN_CFG):
+    """Pinbar am letzten Bar (Liberty Signal, Leading Stocks pinbar, Einstiegsseite):
+    gezackte Kerze (Schluss strikt ueber Spannenmitte, |C-O| <= 33 % der Spanne),
+    Six-bar swipe (Tief strikt unter allen Tiefs der 6 Vortage), Beruehrung EMA 8
+    (Tief <= EMA8 <= Hoch), Platz bis zum hoechsten Hoch der 15 Vortage >= 1R
+    (R = Schluss - Tief) und Stop (Schluss - Tief) / Schluss > 2 %.
+    stp = Stop-Abstand in %. Trend-/Scan-Filter (EMA 8 > 20 > 50, RS ...) setzt der Screener."""
+    pc = cfg["PIN"]
+    out = {"pin": None, "stp": None}
+    cl, hi, lo = c[-1], h[-1], l[-1]
+    if None in (cl, hi, lo) or cl <= 0:
+        return out
+    out["stp"] = _r((cl - lo) / cl * 100)
+    k, hb = pc["SWIPE"], pc["HEAD_BARS"]
+    prev_l, prev_h = l[-1 - k:-1], h[-1 - hb:-1]
+    ema = _ema_last(_trailing(c), pc["EMA"])
+    if op is None or hi <= lo or len(prev_l) < k or len(prev_h) < hb or ema is None             or any(x is None for x in prev_l + prev_h):
+        return out
+    rng = hi - lo
+    tailed = cl > lo + rng / 2 and abs(cl - op) <= rng * pc["BODY_MAX"] / 100
+    swipe = lo < min(prev_l)
+    touch = lo <= ema <= hi
+    head = max(prev_h) - cl >= cl - lo
+    stop = (cl - lo) / cl * 100 > pc["STOP_MIN"]
+    out["pin"] = int(tailed and swipe and touch and head and stop)
     return out
 
 

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   FIELDS, defaultGroups, sanitizeGroups, percentiles, buildRows, applyGroups, sortRows, tvText,
-  DEFAULT_SORT, nextSort, sanitizeSort, MA_OPTS, PRESETS, industryHeat, applyHeat, triggerBar, demandTail,
+  DEFAULT_SORT, nextSort, sanitizeSort, MA_OPTS, PRESETS, industryHeat, applyHeat, triggerBar, demandTail, triggerText,
 } from "./screener.js";
 
 const data = {
@@ -208,7 +208,7 @@ test("Vorlage Bull Snort (Oliver Kell)", () => {
   assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK"]);
   assert.equal(PRESETS.kell.label, "Bull Snort (Oliver Kell)");
   assert.ok(FIELDS.bs_last && FIELDS.bs_n && FIELDS.dvd.scale === 1e6);
-  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "triggers", "leaders136", "weinstein", "liquid", "kell"]);
+  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "triggers", "pinbar", "leaders136", "weinstein", "liquid", "kell"]);
 });
 
 test("Key-MA-Gruppen der Trigger-Vorlage: $-Vol, ADR, RS, EMA-Trend, 1× ADR um EMA 10/21/50", () => {
@@ -294,4 +294,17 @@ test("Vorlage Trigger heute: Key-MA-Leader mit TB, SDT oder GDR", () => {
   ];
   assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["TB", "SDT", "GDR"]);
   assert.equal(triggerBar({ ins: null, rngadr: 1, rv20: 1 }), null);
+});
+
+test("Trigger-Text und Vorlage Leader-Pinbar", () => {
+  assert.equal(triggerText({ tb: 1, sdt: 0, gdr: 1, pin: null }), "TB GDR");
+  assert.equal(triggerText({ tb: 0, sdt: null }), null);
+  const g = PRESETS.pinbar.groups();
+  const ok = { px: 50, dv50: 30e6, rs: 90, p6m: 60, dh: -10, d50: 3, d200: 20,
+    px_: 0, m_e8: -0.5, m_e20: -2, m_e50: -6, pin: 1, nb: 400 };
+  const rows = [
+    { sym: "OK", ...ok }, { sym: "RS", ...ok, rs: 89 }, { sym: "PIN", ...ok, pin: 0 },
+    { sym: "E20", ...ok, m_e20: 1, m_e8: 2 }, { sym: "HIGH", ...ok, dh: -25 },
+  ];
+  assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK"]);
 });

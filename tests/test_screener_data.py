@@ -365,3 +365,31 @@ class TestCandles(unittest.TestCase):
         m = sd.metrics(c, h, l, v, o=list(c))
         for k in ("ins", "rngadr", "lsr", "gdr", "m_e65"):
             self.assertIn(k, m)
+
+
+class TestPinbar(unittest.TestCase):
+    def series(self):
+        # 40 Bars Aufwaertstrend, dann Pinbar: tiefes Tief (Swipe), Schluss oben, kleiner Koerper
+        c = [100 + i for i in range(40)]
+        h = [x + 1 for x in c]
+        l = [x - 1 for x in c]
+        o = list(c)
+        # letzter Bar: Tief 128 unter allen 6 Vortiefs (132..137), Hoch 141, Schluss 140.5, Open 140
+        c[-1], h[-1], l[-1], o[-1] = 135.5, 136.0, 128.0, 135.0
+        h[-5] = 150.0       # Platz nach oben >= 1R (R = 7,5)
+        return o, c, h, l
+
+    def test_pin(self):
+        o, c, h, l = self.series()
+        m = sd.pin_values(o[-1], c, h, l)
+        self.assertEqual(m["pin"], 1)
+        self.assertAlmostEqual(m["stp"], round(7.5 / 135.5 * 100, 2))
+
+    def test_no_headroom(self):
+        o, c, h, l = self.series()
+        h[-5] = 138.0
+        self.assertEqual(sd.pin_values(o[-1], c, h, l)["pin"], 0)
+
+    def test_big_body(self):
+        o, c, h, l = self.series()
+        self.assertEqual(sd.pin_values(130.0, c, h, l)["pin"], 0)

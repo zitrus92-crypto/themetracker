@@ -4478,7 +4478,7 @@ let _scrSort = null;
 const SCR_COLS = [
   ["sym", "Ticker"], ["ind", "Industry"], ["px", "Kurs"], ["mcap", "Market Cap"], ["dv20", "$-Vol 20T"],
   ["as1w", "AS 1W"], ["as1m", "AS 1M"], ["as3m", "AS 3M"], ["as6m", "AS 6M"], ["rs", "RS"],
-  ["stage", "Stage"], ["adr", "ADR %"], ["atr", "ATR %"], ["d200", "vs SMA200"],
+  ["stage", "Stage"], ["trig", "Trigger"], ["adr", "ADR %"], ["atr", "ATR %"], ["d200", "vs SMA200"],
 ];
 
 function scrFmt(key, v) {
@@ -4494,6 +4494,7 @@ function scrFmt(key, v) {
     const cls = { "2 früh": "90", "2 spät": "70", "1": "na", "3": "50", "4": "0" }[v] ?? "na";
     return `<span class="scr-badge scr-badge--${cls}" title="Weinstein-Stage (eigene Auslegung, Wochenbasis)">${esc(v)}</span>`;
   }
+  if (key === "trig") return String(v).split(" ").map((t) => `<span class="scr-badge scr-badge--trig" title="${esc({ TB: "Trigger Bar", SDT: "Shakeout Demand Tail", GDR: "Gap Down Reversal", PIN: "Pinbar" }[t] || t)}">${esc(t)}</span>`).join(" ");
   if (key === "d200") return `<span class="${v >= 0 ? "lead-pos" : "lead-neg"}">${v > 0 ? "+" : ""}${v.toFixed(1)} %</span>`;
   return `${v.toFixed(1)} %`;
 }

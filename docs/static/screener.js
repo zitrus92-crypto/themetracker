@@ -50,6 +50,9 @@ export const FIELDS = {
   gdr:   { label: "Gap Down Reversal (1 = ja)", unit: "", scale: 1, kind: "num" },
   tb:    { label: "Trigger Bar (1 = ja)", unit: "", scale: 1, kind: "num" },
   sdt:   { label: "Shakeout Demand Tail (1 = ja)", unit: "", scale: 1, kind: "num" },
+  pin:   { label: "Pinbar (1 = ja)",  unit: "",      scale: 1,   kind: "num" },
+  stp:   { label: "Stop-Abstand (Tief)", unit: "%",  scale: 1,   kind: "num" },
+  trig:  { label: "Trigger",           unit: "",      scale: 1,   kind: "text" },
   near:  { label: "Nähe zu MA",        unit: "",      scale: 1,   kind: "near" },
   // Heiße Industry (wie In Play Day/Swing/Position): schwächeres Perzentil der beiden Fenster
   hz_day:   { label: "Industry heiß 1T ∩ 1W · Day",      unit: "Pzt", scale: 1, kind: "num", def: 75, gte: true },
@@ -148,6 +151,23 @@ export const PRESETS = {
       const g = keyMaGroups();
       const on = (field) => ({ field, op: ">", value: 0, on: true, ipo: false });
       return [...g, { mode: "any", filters: [on("tb"), on("sdt"), on("gdr")] }];
+    },
+  },
+  pinbar: {
+    label: "Leader-Pinbar (Liberty Signal)",
+    // liberty-signal.com/leading-stocks-pinbar, RS gelockert auf ≥ 90 (RS ganzzahlig: > 89).
+    // Scan: Kurs ≥ 10 $, Ø $-Vol 50T ≥ 20 Mio, Perf. 6M > 50 %, max. 20 % unter 52W-Hoch, über SMA 50/200.
+    // Trend: EMA 8 > 20 > 50, Kurs > EMA 20. Pinbar-Feld: gezackte Kerze, Six-bar swipe, Berührung EMA 8,
+    // Platz bis Vorhoch ≥ 1R, Stop > 2 %. Nicht abgebildet: SPY > EMA 50, EMA-50-Wolken-Reset.
+    groups: () => {
+      const f = (field, op, value) => ({ field, op, value, on: true, ipo: false });
+      const cmp = (a, b) => ({ field: "macmp", a, op: ">", b, value: "", on: true, ipo: false });
+      return [
+        { mode: "all", filters: [f("px", ">", 10), f("dv50", ">", 20), f("rs", ">", 89), f("p6m", ">", 50),
+          f("dh", ">", -20), f("d50", ">", 0), f("d200", ">", 0)] },
+        { mode: "all", filters: [cmp("m_e8", "m_e20"), cmp("m_e20", "m_e50"), cmp("px", "m_e20")] },
+        { mode: "all", filters: [f("pin", ">", 0)] },
+      ];
     },
   },
   leaders136: {
@@ -258,6 +278,12 @@ export function demandTail(r, c = TRIGGER) {
   return r.lsr >= c.SDT_LSR && r.dcr >= c.SDT_DCR ? 1 : 0;
 }
 
+/** Trigger-Arten des letzten Handelstags als Text, z. B. "TB SDT" (keine -> null). */
+export function triggerText(r) {
+  const t = [["tb", "TB"], ["sdt", "SDT"], ["gdr", "GDR"], ["pin", "PIN"]].filter(([k]) => r[k] === 1).map(([, l]) => l);
+  return t.length ? t.join(" ") : null;
+}
+
 /** screener.json -> Zeilenobjekte inkl. AS-Perzentile und RS. rsOf(sym) optional. */
 export function buildRows(data, rsOf = () => null) {
   const fields = data?.fields || [];
@@ -274,6 +300,7 @@ export function buildRows(data, rsOf = () => null) {
     r.rs = rsOf(r.sym) ?? null;
     r.tb = triggerBar(r);
     r.sdt = demandTail(r);
+    r.trig = triggerText(r);
   }
   return rows;
 }

@@ -1178,3 +1178,5 @@ details.wp-details { margin-bottom: 18px; }
   padding: 2px 4px; font-size: 12px; font-weight: 600; height: 24px; cursor: pointer;
 }
 .scr-unit:focus { border-color: var(--accent); outline: none; }
+.scr-badge--trig { background: #58a6ff22; color: #79c0ff; }
+.scr-table td:has(.scr-badge--trig) { white-space: nowrap; }
