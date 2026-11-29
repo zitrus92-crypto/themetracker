@@ -179,3 +179,34 @@ test("Vorlage Stage 2 früh (Weinstein)", () => {
   assert.equal(PRESETS.deepvue.groups().length, 4);
   assert.ok(FIELDS.w30 && FIELDS.mrs && FIELDS.stage.kind === "text");
 });
+
+test("Vorlage Liquid Leaders (Textfilter Stage mit IPO-Ausnahme)", () => {
+  const g = PRESETS.liquid.groups();
+  const rows = [
+    { sym: "LEAD", mcap: 50e9, dv20: 900e6, adr: 6, stage: "2 früh", nb: 400 },
+    { sym: "LATE", mcap: 50e9, dv20: 900e6, adr: 6, stage: "2 spät", nb: 400 },
+    { sym: "S4", mcap: 50e9, dv20: 900e6, adr: 6, stage: "4", nb: 400 },
+    { sym: "ILLIQ", mcap: 50e9, dv20: 400e6, adr: 6, stage: "2 früh", nb: 400 },
+    { sym: "IPO", mcap: 50e9, dv20: 900e6, adr: null, stage: null, nb: 30 },
+    { sym: "OLDNOSTAGE", mcap: 50e9, dv20: 900e6, adr: 6, stage: null, nb: 400 },
+  ];
+  assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["LEAD", "LATE", "IPO"]);
+  assert.equal(PRESETS.liquid.label, "Liquid Leaders");
+});
+
+test("Vorlage Bull Snort (Oliver Kell)", () => {
+  const g = PRESETS.kell.groups();
+  const ok = { px: 25, rv20: 3.5, chg1d: 5, dvd: 30e6, dcr: 80, nb: 400 };
+  const rows = [
+    { sym: "OK", ...ok },
+    { sym: "RV", ...ok, rv20: 3 },
+    { sym: "CHG", ...ok, chg1d: 3 },
+    { sym: "DCR", ...ok, dcr: 50 },
+    { sym: "PX", ...ok, px: 5 },
+    { sym: "DV", ...ok, dvd: 20e6 },
+  ];
+  assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK"]);
+  assert.equal(PRESETS.kell.label, "Bull Snort (Oliver Kell)");
+  assert.ok(FIELDS.bs_last && FIELDS.bs_n && FIELDS.dvd.scale === 1e6);
+  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "weinstein", "liquid", "kell"]);
+});

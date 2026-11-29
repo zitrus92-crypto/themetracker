@@ -36,6 +36,13 @@ export const FIELDS = {
   mrs:   { label: "Mansfield RS",      unit: "",      scale: 1,   kind: "num" },
   stage: { label: "Stage (Weinstein)", unit: "",      scale: 1,   kind: "text" },
   macmp: { label: "MA-Vergleich",      unit: "",      scale: 1,   kind: "cmp" },
+  // Tageswerte (letzter Handelstag) + Bull Snort (Oliver Kell)
+  chg1d: { label: "% Veränderung heute", unit: "%",   scale: 1,   kind: "num" },
+  rv20:  { label: "RV 20T",            unit: "×",     scale: 1,   kind: "num" },
+  dvd:   { label: "$-Volumen heute",   unit: "Mio $", scale: 1e6, kind: "num" },
+  dcr:   { label: "DCR",               unit: "%",     scale: 1,   kind: "num" },
+  bs_last: { label: "Tage seit Bull Snort", unit: "T", scale: 1,  kind: "num" },
+  bs_n:  { label: "Bull Snorts (20 T)", unit: "",     scale: 1,   kind: "num" },
   ind:   { label: "Industry",          unit: "",      scale: 1,   kind: "text" },
 };
 
@@ -87,6 +94,26 @@ export const PRESETS = {
         { mode: "all", filters: [f("w30", ">", 0), f("w30", "<", 15), f("w30s", ">", 0.5), f("w30t", "<", 14), f("mrs", ">", 0)] },
       ];
     },
+  },
+  liquid: {
+    label: "Liquid Leaders",
+    groups: () => [{ mode: "all", filters: [
+      { field: "mcap", op: ">", value: 1, on: true, ipo: false },
+      { field: "dv20", op: ">", value: 500, on: true, ipo: false },
+      { field: "adr", op: ">", value: 5, on: true, ipo: true },
+      { field: "stage", op: "contains", value: "2", on: true, ipo: true },
+    ] }],
+  },
+  kell: {
+    label: "Bull Snort (Oliver Kell)",
+    // Deepvue-Scan: Last > 5 $, RV 20d > 3, % Change heute > 3 %, $-Volumen heute > 20 Mio, DCR > 50 %
+    groups: () => [{ mode: "all", filters: [
+      { field: "px", op: ">", value: 5, on: true, ipo: false },
+      { field: "rv20", op: ">", value: 3, on: true, ipo: false },
+      { field: "chg1d", op: ">", value: 3, on: true, ipo: false },
+      { field: "dvd", op: ">", value: 20, on: true, ipo: false },
+      { field: "dcr", op: ">", value: 50, on: true, ipo: false },
+    ] }],
   },
 };
 
@@ -151,7 +178,10 @@ function passes(row, f) {
     return f.op === "<" ? a < b : a > b;
   }
   const v = row[f.field];
-  if (def.kind === "text") return v != null && String(v).toLowerCase().includes(String(f.value).toLowerCase());
+  if (def.kind === "text") {
+    if (v == null) return !!f.ipo && isNum(row.nb) && row.nb < YOUNG_BARS;
+    return String(v).toLowerCase().includes(String(f.value).toLowerCase());
+  }
   if (!isNum(v)) return !!f.ipo && isNum(row.nb) && row.nb < YOUNG_BARS;
   const t = Number(f.value) * def.scale;
   return f.op === "<" ? v < t : v > t;
