@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   FIELDS, defaultGroups, sanitizeGroups, percentiles, buildRows, applyGroups, sortRows, tvText,
-  DEFAULT_SORT, nextSort, sanitizeSort, MA_OPTS, PRESETS, industryHeat, applyHeat,
+  DEFAULT_SORT, nextSort, sanitizeSort, MA_OPTS, PRESETS, industryHeat, applyHeat, triggerBar, demandTail,
 } from "./screener.js";
 
 const data = {
@@ -208,7 +208,7 @@ test("Vorlage Bull Snort (Oliver Kell)", () => {
   assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK"]);
   assert.equal(PRESETS.kell.label, "Bull Snort (Oliver Kell)");
   assert.ok(FIELDS.bs_last && FIELDS.bs_n && FIELDS.dvd.scale === 1e6);
-  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "corsellis", "leaders136", "weinstein", "liquid", "kell"]);
+  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "corsellis", "triggers", "leaders136", "weinstein", "liquid", "kell"]);
 });
 
 test("Vorlage Leader an Key-MA (Corsellis): $-Vol, ADR, RS, EMA-Trend, 1× ADR um EMA 10/21/50", () => {
@@ -278,4 +278,22 @@ test("Industry-heiß-Filter: Schwellenwert selbst besteht (≥ / ≤)", () => {
   assert.deepEqual(applyGroups(rows, g("<")).map((r) => r.sym), ["EQ", "LO"]);
   // andere Felder bleiben strikt
   assert.equal(applyGroups([{ sym: "A", adr: 5, nb: 400 }], [{ mode: "all", filters: [{ field: "adr", op: ">", value: 5, on: true, ipo: false }] }]).length, 0);
+});
+
+test("Vorlage Trigger heute: Key-MA-Leader mit TB, SDT oder GDR", () => {
+  const g = PRESETS.triggers.groups();
+  const base = { dv20: 60e6, adr: 5, rs: 90, as3m: 50, m_e10: -1, m_e21: -6, m_e50: -12, nb: 400,
+    ins: 0, rngadr: 1, rv20: 1.2, lsr: 0.5, dcr: 50, gdr: 0 };
+  const mk = (sym, x) => { const r = { sym, ...base, ...x }; return { ...r, tb: triggerBar(r), sdt: demandTail(r) }; };
+  const rows = [
+    mk("NONE", {}),
+    mk("TB", { ins: 1, rngadr: 0.5, rv20: 0.7 }),
+    mk("TBVOL", { ins: 1, rngadr: 0.5, rv20: 1.5 }),
+    mk("SDT", { lsr: 3, dcr: 85 }),
+    mk("SDTLOW", { lsr: 3, dcr: 40 }),
+    mk("GDR", { gdr: 1 }),
+    mk("GDRFAR", { gdr: 1, m_e10: -8, m_e21: -12, m_e50: -20 }),
+  ];
+  assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["TB", "SDT", "GDR"]);
+  assert.equal(triggerBar({ ins: null, rngadr: 1, rv20: 1 }), null);
 });

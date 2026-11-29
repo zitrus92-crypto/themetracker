@@ -48,6 +48,8 @@ export const FIELDS = {
   rngadr: { label: "Spanne heute / ADR", unit: "×",  scale: 1,   kind: "num" },
   lsr:   { label: "Unterer Schatten / Körper", unit: "×", scale: 1, kind: "num" },
   gdr:   { label: "Gap Down Reversal (1 = ja)", unit: "", scale: 1, kind: "num" },
+  tb:    { label: "Trigger Bar (1 = ja)", unit: "", scale: 1, kind: "num" },
+  sdt:   { label: "Shakeout Demand Tail (1 = ja)", unit: "", scale: 1, kind: "num" },
   near:  { label: "Nähe zu MA",        unit: "",      scale: 1,   kind: "near" },
   // Heiße Industry (wie In Play Day/Swing/Position): schwächeres Perzentil der beiden Fenster
   hz_day:   { label: "Industry heiß 1T ∩ 1W · Day",      unit: "Pzt", scale: 1, kind: "num", def: 75, gte: true },
@@ -140,6 +142,15 @@ export const PRESETS = {
         { mode: "any", filters: [near("m_e10"), near("m_e21"), near("m_e50")] },
         { mode: "any", filters: [f("ins", ">", 0, false, false), f("lsr", ">", 2, false, false), f("gdr", ">", 0, false, false)] },
       ];
+    },
+  },
+  triggers: {
+    label: "Trigger heute: TB · SDT · GDR (Corsellis)",
+    // Leader an Key-MA wie "corsellis", dazu mindestens ein Kerzen-Trigger am letzten Handelstag.
+    groups: () => {
+      const g = PRESETS.corsellis.groups().slice(0, 4);
+      const on = (field) => ({ field, op: ">", value: 0, on: true, ipo: false });
+      return [...g, { mode: "any", filters: [on("tb"), on("sdt"), on("gdr")] }];
     },
   },
   leaders136: {
@@ -235,6 +246,21 @@ export function percentiles(values) {
   };
 }
 
+/** Schwellen der Kerzen-Trigger (Playbook nach Jack Corsellis). */
+export const TRIGGER = { TB_RNG_ADR: 0.6, TB_RV: 1, SDT_LSR: 2, SDT_DCR: 60 };
+
+/** Trigger Bar = enger Inside Day mit wenig Volumen: Inside Day, Spanne ≤ 0,6× ADR, RV 20T < 1. */
+export function triggerBar(r, c = TRIGGER) {
+  if (!isNum(r.ins) || !isNum(r.rngadr) || !isNum(r.rv20)) return null;
+  return r.ins === 1 && r.rngadr <= c.TB_RNG_ADR && r.rv20 < c.TB_RV ? 1 : 0;
+}
+
+/** Shakeout Demand Tail = Hammer/Dragonfly/Takuri: unterer Schatten ≥ 2× Körper, Schluss im oberen Bereich (DCR ≥ 60 %). */
+export function demandTail(r, c = TRIGGER) {
+  if (!isNum(r.lsr) || !isNum(r.dcr)) return null;
+  return r.lsr >= c.SDT_LSR && r.dcr >= c.SDT_DCR ? 1 : 0;
+}
+
 /** screener.json -> Zeilenobjekte inkl. AS-Perzentile und RS. rsOf(sym) optional. */
 export function buildRows(data, rsOf = () => null) {
   const fields = data?.fields || [];
@@ -247,7 +273,11 @@ export function buildRows(data, rsOf = () => null) {
     const pct = percentiles(rows.map((r) => r[p]));
     for (const r of rows) r[as] = pct(r[p]);
   }
-  for (const r of rows) r.rs = rsOf(r.sym) ?? null;
+  for (const r of rows) {
+    r.rs = rsOf(r.sym) ?? null;
+    r.tb = triggerBar(r);
+    r.sdt = demandTail(r);
+  }
   return rows;
 }
 
