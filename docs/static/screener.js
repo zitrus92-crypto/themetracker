@@ -75,7 +75,7 @@ const numOrBlank = (v) => {
 
 /** Eingebaute Vorlagen (nicht löschbar). */
 export const PRESETS = {
-  deepvue: { label: "Deepvue (Standard)", groups: () => defaultGroups() },
+  deepvue: { label: "Standard", groups: () => defaultGroups() },
   weinstein: {
     label: "Stage 2 früh (Weinstein)",
     // Eigene Auslegung: Kaufzone < 15 % über SMA 30W, SMA 30W steigt merklich (> 0,5 % in 4 Wochen,

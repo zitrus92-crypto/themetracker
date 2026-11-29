@@ -4541,7 +4541,7 @@ function scrPanelHtml(de) {
           ${Object.keys(tpls).length ? `<optgroup label="${de ? "Eigene" : "Own"}">${Object.keys(tpls).sort().map((n) => `<option value="${esc(n)}"${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("")}</optgroup>` : ""}</select>
         <button class="scr-btn" data-scr="save" title="${de ? "Aktuelle Filter als Vorlage speichern" : "Save current filters as template"}">💾</button>
         <button class="scr-btn" data-scr="deltpl" title="${de ? "Gewählte Vorlage löschen" : "Delete selected template"}"${cur && !cur.startsWith("preset:") ? "" : " disabled"}>🗑</button>
-        <button class="scr-btn" data-scr="reset" title="${de ? "Auf Deepvue-Vorlage zurücksetzen" : "Reset to Deepvue preset"}">↺</button>
+        <button class="scr-btn" data-scr="reset" title="${de ? "Auf Standard-Vorlage zurücksetzen" : "Reset to standard preset"}">↺</button>
       </div>
       ${groups}
       <button class="scr-addgroup" data-scr="addgroup">+ ${de ? "Gruppe" : "Group"}</button>
@@ -4646,8 +4646,8 @@ async function renderScrTab() {
 
   box.innerHTML = `<div class="heading-group"><h2>&#128202; In Play · AS Rating</h2></div>
     <p class="picks-subtitle">${de
-      ? `Screener im Deepvue-Stil. <b>AS</b> = Absolute Strength: Perzentil (1–100) der reinen Kursperformance im Zeitraum gegen alle ${_scrRows.length} Aktien des Universums, 100 = beste. Innerhalb einer Gruppe <b>AND</b> (alle Filter) oder <b>OR</b> (mindestens einer), Gruppen untereinander Und. Market Cap = Aktienanzahl (Wochen-Cache) × Kurs.`
-      : `Deepvue-style screener. <b>AS</b> = absolute strength: percentile (1–100) of raw price performance over the period against all ${_scrRows.length} stocks of the universe, 100 = best. Within a group <b>AND</b> (all filters) or <b>OR</b> (at least one), groups combined with AND. Market cap = shares (weekly cache) × price.`}
+      ? `Screener mit Filtergruppen. <b>AS</b> = Absolute Strength: Perzentil (1–100) der reinen Kursperformance im Zeitraum gegen alle ${_scrRows.length} Aktien des Universums, 100 = beste. Innerhalb einer Gruppe <b>AND</b> (alle Filter) oder <b>OR</b> (mindestens einer), Gruppen untereinander Und. Market Cap = Aktienanzahl (Wochen-Cache) × Kurs.`
+      : `Screener with filter groups. <b>AS</b> = absolute strength: percentile (1–100) of raw price performance over the period against all ${_scrRows.length} stocks of the universe, 100 = best. Within a group <b>AND</b> (all filters) or <b>OR</b> (at least one), groups combined with AND. Market cap = shares (weekly cache) × price.`}
       <span class="lead-dim">${de ? "Stand" : "As of"} ${esc(_scrData.data_date)}</span></p>
     <div class="scr-layout">
       <aside class="scr-side">${scrPanelHtml(de)}</aside>
