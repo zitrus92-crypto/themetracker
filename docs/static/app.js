@@ -4279,6 +4279,86 @@ function inPlaySettings(sub) {
   };
 }
 
+// -- Gemeinsame Ansicht der neuen In-Play-Reiter (Day/Swing/Position/IPOs/GLB) --
+// Optionale Mini-Charts (Finviz), Zeitebene Täglich/Wöchentlich mit
+// zuschaltbaren MAs (Täglich EMA 8/20/50, Wöchentlich SMA 4/10/30) und ein
+// RS-Rahmen um den Ticker (IBD-RS wie im Leading-Stocks-Tab).
+// Einstellungen gelten für alle neuen Reiter gemeinsam (Prefs ipv_*).
+const IPV_MAS = {
+  d: [["ema", 8, "33D6FFDD"], ["ema", 20, "5BE37DDD"], ["ema", 50, "FF8F33DD"]],
+  w: [["sma", 4, "FF5C5CDD"], ["sma", 10, "33AAFFDD"], ["sma", 30, "FFAA00DD"]],
+};
+const IPV_CHART = { w: 480, h: 250, rangeD: "m6", rangeW: "y2" };
+
+function ipView() {
+  const g = (k, d) => { const v = prefGet("ipv_" + k); return v === null || v === "" ? d : v; };
+  return {
+    charts: g("charts", "0") === "1",
+    weekly: g("tf", "d") === "w",
+    rsFrame: g("rs", "1") === "1",
+    ma: { d: [0, 1, 2].map((i) => g(`ma_d${i}`, "1") === "1"), w: [0, 1, 2].map((i) => g(`ma_w${i}`, "1") === "1") },
+  };
+}
+
+// RS-Rating je Ticker (Map wird pro Datenstand einmal gebaut).
+let _rsMap = null, _rsMapSrc = null;
+function rsOfSym(sym) {
+  if (!_LM || !_leadersBars) return null;
+  if (_rsMapSrc !== _leadersBars) { _rsMap = _LM.rsRatingMap(_leadersBars); _rsMapSrc = _leadersBars; }
+  return _rsMap.get(String(sym).split(":").pop().replace(/\./g, "-").toUpperCase()) ?? null;
+}
+// Klasse + Tooltip für den RS-Rahmen (leer, wenn aus oder kein Rating).
+function ipRsAttrs(sym, v) {
+  const rs = rsOfSym(sym);
+  const tier = v.rsFrame && _IP ? _IP.rsTier(rs) : null;
+  return { cls: tier ? ` ip-rs ip-rs--${tier}` : "", title: rs === null ? "RS —" : `RS ${rs}`, rs };
+}
+
+function ipViewBarHtml(v, de, extra = "") {
+  const btn = (attr, val, on, label) => `<button class="xaxis-btn${on ? " active" : ""}" data-ipv="${attr}" data-val="${val}">${label}</button>`;
+  const tf = v.weekly ? "w" : "d";
+  const maBtns = IPV_MAS[tf].map(([ot, op], i) =>
+    btn(`ma_${tf}${i}`, v.ma[tf][i] ? "0" : "1", v.ma[tf][i], `${ot.toUpperCase()} ${op}`)).join("");
+  return `<div class="lead-bar ip-view-bar">
+      <span class="lead-group"><span class="xaxis-toggle-label">${de ? "Ansicht" : "View"}</span>
+        ${btn("charts", "0", !v.charts, de ? "Liste" : "List")}${btn("charts", "1", v.charts, "Charts")}</span>
+      ${v.charts ? `<span class="lead-group"><span class="xaxis-toggle-label">${de ? "Zeitebene" : "Timeframe"}</span>
+        ${btn("tf", "d", !v.weekly, de ? "Täglich" : "Daily")}${btn("tf", "w", v.weekly, de ? "Wöchentlich" : "Weekly")}</span>
+      <span class="lead-group"><span class="xaxis-toggle-label">MAs</span>${maBtns}</span>` : ""}
+      <label class="lead-group" title="${de ? "Rahmenfarbe nach RS-Rating: ≥ 90 · 80–89 · 70–79 · 50–69 · < 50; ohne Rating kein Rahmen" : "Frame colour by RS rating: ≥ 90 · 80–89 · 70–79 · 50–69 · < 50; no frame without rating"}"><input type="checkbox" data-ipvchk="rs"${v.rsFrame ? " checked" : ""}> ${de ? "RS-Rahmen" : "RS frame"}</label>
+      ${extra}
+    </div>`;
+}
+
+function wireIpView(box, rerender) {
+  box.querySelectorAll("[data-ipv]").forEach((b) => b.onclick = () => { prefSet("ipv_" + b.dataset.ipv, b.dataset.val); rerender(); });
+  box.querySelectorAll("[data-ipvchk]").forEach((el) => el.onchange = () => { prefSet("ipv_" + el.dataset.ipvchk, el.checked ? "1" : "0"); rerender(); });
+}
+
+function ipChartUrl(sym, v) {
+  const tf = v.weekly ? "w" : "d";
+  const ov = IPV_MAS[tf].filter((_, i) => v.ma[tf][i]);
+  // tm bleibt "d" (siehe finvizChartUrl); Overlay-Perioden gelten in Balken der Zeitebene.
+  return `https://charts2-node.finviz.com/chart?w=${IPV_CHART.w}&h=${IPV_CHART.h}&bw=1&bm=1&bb=1&t=${encodeURIComponent(sym)}`
+    + `&tf=${tf}&s=linear&pm=240&am=1200&tl=1&ct=candle_stick&tm=d&r=${v.weekly ? IPV_CHART.rangeW : IPV_CHART.rangeD}`
+    + ov.map(([ot, op, oc], i) => `&o[${i}][ot]=${ot}&o[${i}][op]=${op}&o[${i}][oc]=${oc}`).join("");
+}
+
+// items: [{sym, tv, extra}] — extra = HTML rechts im Kartenkopf.
+function ipChartsHtml(items, v) {
+  if (!items.length) return "";
+  return `<div class="exp-charts ip-charts">${items.map(({ sym, tv, extra }) => {
+    const ys = String(sym).replace(/\./g, "-");
+    const rs = ipRsAttrs(sym, v);
+    return `<figure class="exp-chart ip-chart">
+      <figcaption><a class="exp-ticker${rs.cls}" href="${finvizQuoteUrl(ys)}" target="_blank" rel="noopener" title="${esc(`${tv} · ${rs.title}`)}">${esc(sym)}</a>
+        <span class="exp-chart-nums">${extra || ""}</span></figcaption>
+      <a href="${finvizQuoteUrl(ys)}" target="_blank" rel="noopener">
+        <img src="${ipChartUrl(ys, v)}" alt="${esc(sym)}" loading="lazy" referrerpolicy="no-referrer" width="${IPV_CHART.w}" height="${IPV_CHART.h}" onerror="leadChartFallback(this)">
+      </a></figure>`;
+  }).join("")}</div>`;
+}
+
 async function renderInPlayHorizon(sub) {
   const box = document.getElementById("inplay-container");
   if (!box) return;
@@ -4289,6 +4369,8 @@ async function renderInPlayHorizon(sub) {
   if (!_lastIndustries || !_etfData?.themes) { box.innerHTML = `<p class="loading">${t("loading")}</p>`; return; }
 
   const H = _IP.HORIZONS[sub], s = inPlaySettings(sub);
+  const v = ipView();
+  const sortBy = prefGet(`ip_${sub}_sort`) === "rs" ? "rs" : "dvol";
   const themeMembers = Object.fromEntries(
     Object.entries(_leadersCons?.themes || {}).map(([n, c]) => [n, c.tickers || []]));
   // Börsenpräfix nur, wo er schon bekannt ist (Theme-Konstituenten) - kein Nachladen.
@@ -4298,7 +4380,7 @@ async function renderInPlayHorizon(sub) {
   const { groups, missingData } = _IP.buildHorizon({
     industries: _lastIndustries, themes: _etfData.themes, themeMembers,
     universe: _leadersBars.inplay_universe, exchangeOf: (x) => exch.get(x) ?? null,
-    horizon: sub, ...s,
+    horizon: sub, ...s, sortBy, rsOf: rsOfSym,
   });
   _ipLast = { sub, groups };
 
@@ -4321,12 +4403,16 @@ async function renderInPlayHorizon(sub) {
           <span class="lead-name">${g.kind === "theme" ? "Theme: " : ""}${esc(g.name)}</span>
           <span class="lead-tag">${tfA} ${rk} ${g.ranks[0]} · ${tfB} ${rk} ${g.ranks[1]}</span>
           <span class="lead-rank">${g.rows.length}</span>
-        </div><div class="lead-chips">${g.rows.map(r =>
-          `<span class="lead-chip" title="${esc(r.tv)}"><b>${esc(r.sym)}</b> ${leadDvol(r.dvol)} · ${r.atr.toFixed(1)} %</span>`).join("")}</div></div>`).join("");
+        </div>${v.charts
+          ? ipChartsHtml(g.rows.map((r) => ({ sym: r.sym, tv: r.tv, extra: `${leadDvol(r.dvol)} · ${r.atr.toFixed(1)} %${r.rs !== null ? ` · RS ${r.rs}` : ""}` })), v)
+          : `<div class="lead-chips">${g.rows.map((r) => {
+              const rs = ipRsAttrs(r.sym, v);
+              return `<span class="lead-chip${rs.cls}" title="${esc(`${r.tv} · ${rs.title}`)}"><b>${esc(r.sym)}</b> ${leadDvol(r.dvol)} · ${r.atr.toFixed(1)} %</span>`;
+            }).join("")}</div>`}</div>`).join("");
 
   const intro = de
-    ? `Industries${s.includeThemes ? " und Themes" : ""}, die nach ${tfA} <b>und</b> ${tfB} mindestens das gewählte Perzentil erreichen (Rang im eigenen Universum). Sortiert nach dem schwächeren der beiden Ränge; darin die Aktien mit Ø $-Volumen 50T und ATR% 14T über den Schwellen, absteigend nach $-Volumen. Jede Aktie erscheint nur einmal.`
-    : `Industries${s.includeThemes ? " and themes" : ""} at or above the chosen percentile on ${tfA} <b>and</b> ${tfB} (rank within their own universe). Sorted by the weaker of the two ranks; inside, stocks with avg $ volume 50D and ATR% 14D above the thresholds, by $ volume. Each stock appears once.`;
+    ? `Industries${s.includeThemes ? " und Themes" : ""}, die nach ${tfA} <b>und</b> ${tfB} mindestens das gewählte Perzentil erreichen (Rang im eigenen Universum). Sortiert nach dem schwächeren der beiden Ränge; darin die Aktien mit Ø $-Volumen 50T und ATR% 14T über den Schwellen, ${sortBy === "rs" ? "nach RS-Rating (ohne Rating am Ende)" : "absteigend nach $-Volumen"}. Jede Aktie erscheint nur einmal.`
+    : `Industries${s.includeThemes ? " and themes" : ""} at or above the chosen percentile on ${tfA} <b>and</b> ${tfB} (rank within their own universe). Sorted by the weaker of the two ranks; inside, stocks with avg $ volume 50D and ATR% 14D above the thresholds, ${sortBy === "rs" ? "by RS rating (unrated last)" : "by $ volume"}. Each stock appears once.`;
 
   box.innerHTML = `<div class="heading-group"><h2>&#128293; In Play · ${H.label} · ${hz}</h2></div>
     <p class="picks-subtitle">${intro}</p>
@@ -4341,8 +4427,12 @@ async function renderInPlayHorizon(sub) {
         <button class="top20-btn ip-copy-btn" title="${de ? "Alle Ticker kommasepariert in die Zwischenablage" : "All tickers comma-separated to the clipboard"}">⧉ ${de ? "Kopieren" : "Copy"}</button>
       </span>
     </div>
+    ${ipViewBarHtml(v, de, `<span class="lead-group"><span class="xaxis-toggle-label">${de ? "Sortierung in Gruppe" : "Sort within group"}</span>
+        <button class="xaxis-btn${sortBy === "dvol" ? " active" : ""}" data-ipsort="dvol">$-Vol</button><button class="xaxis-btn${sortBy === "rs" ? " active" : ""}" data-ipsort="rs">RS-Rating</button></span>`)}
     <p class="picks-subtitle lead-meta">${de ? "Stand" : "As of"} ${leadersDataDate()} · ${nStocks} ${de ? "Aktien in" : "stocks in"} ${groups.length} ${de ? "Gruppen" : "groups"}</p>
     ${body}`;
+  wireIpView(box, () => renderInPlayHorizon(sub));
+  box.querySelectorAll("[data-ipsort]").forEach((b) => b.onclick = () => { prefSet(`ip_${sub}_sort`, b.dataset.ipsort); renderInPlayHorizon(sub); });
 
   box.querySelectorAll("[data-ip]").forEach(el => el.onchange = () => {
     prefSet(`ip_${sub}_${el.dataset.ip}`, el.type === "checkbox" ? (el.checked ? "1" : "0") : el.value.trim());
@@ -4376,6 +4466,7 @@ async function renderIpoTab() {
   if (!_IPOM || !_ipoData) box.innerHTML = `<p class="loading">${t("loading")}</p>`;
   try {
     if (!_IPOM) _IPOM = await import("./ipoMetrics.js?v=" + Date.now());
+    if (!_IP) _IP = await import("./inPlayHorizon.js?v=" + Date.now());   // rsTier
     if (!_ipoData && !_ipoFailed) {
       const r = await fetch("data/ipo_bars.json?t=" + Date.now());
       if (r.ok) _ipoData = await r.json(); else _ipoFailed = true;
@@ -4398,6 +4489,7 @@ async function renderIpoTab() {
   const get = (n) => prefGet(`ip_ipo_${n}`);
   const num = (v, d) => { const x = Number(String(v ?? "").trim().replace(",", ".")); return v !== null && v !== "" && Number.isFinite(x) && x >= 0 ? x : d; };
   const s = { minDvolM: num(get("dvol"), 20), minAtr: num(get("atr"), 5) };
+  const v = ipView();
   const { rows, total, analyses } = _IPOM.buildIpoList(_ipoData, { ...s, exchangeOf: (k) => exch.get(k) ?? null });
   const risk = _IPOM.riskAppetite(_ipoData, analyses);
   _ipoLast = rows;
@@ -4431,11 +4523,11 @@ async function renderIpoTab() {
   const head = [de ? "Ticker" : "Ticker", de ? "Erster Tag" : "First day", "B (IPO-Hoch)", de ? "A (früh)" : "A (early)",
     de ? "Tiefe" : "Depth", "Basis", de ? "Abst. A / B" : "Dist. A / B", de ? "Verengung ATR%" : "Tightening ATR%", "$-Vol", "Status"]
     .map((h) => `<th>${h}</th>`).join("");
-  const body = rows.map(({ sym, tv, a, dvol }) => `<tr>
-      <td><a class="lead-name" href="https://finviz.com/quote.ashx?t=${encodeURIComponent(sym)}" target="_blank" rel="noopener" title="${esc(tv)}">${esc(sym)}</a></td>
+  const body = rows.map(({ sym, tv, a, dvol }) => { const rs = ipRsAttrs(sym, v); return `<tr>
+      <td><a class="lead-name${rs.cls}" href="https://finviz.com/quote.ashx?t=${encodeURIComponent(sym)}" target="_blank" rel="noopener" title="${esc(`${tv} · ${rs.title}`)}">${esc(sym)}</a></td>
       <td>${esc(a.first)}</td><td>${px(a.pivotB)}</td><td>${a.pivotA === null ? "—" : px(a.pivotA)}</td>
       <td>${pct(a.depthPct)}</td><td>${a.baseLen} T</td><td>${pct(a.distA)} / ${pct(a.distB)}</td>
-      <td>${fmt(a.atrAtLow)} → ${fmt(a.atrNow)}</td><td>${leadDvol(dvol)}</td><td>${statusTxt(a)}</td></tr>`).join("");
+      <td>${fmt(a.atrAtLow)} → ${fmt(a.atrNow)}</td><td>${leadDvol(dvol)}</td><td>${statusTxt(a)}</td></tr>`; }).join("");
 
   box.innerHTML = `<div class="heading-group"><h2>&#128640; In Play · IPOs</h2></div>
     <p class="picks-subtitle">${de
@@ -4455,15 +4547,19 @@ async function renderIpoTab() {
         <button class="top20-btn ipo-copy-btn">⧉ ${de ? "Kopieren" : "Copy"}</button>
       </span>
     </div>
+    ${ipViewBarHtml(v, de)}
     <p class="picks-subtitle lead-meta">${de ? "Stand" : "As of"} ${esc(_ipoData.dates.at(-1))} · ${total} ${de ? "Neulinge" : "newcomers"} · ${rows.length} ${de ? "nach Filter" : "after filter"}</p>
     ${rows.length
-      ? `<div class="table-scroll"><table class="lead-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
+      ? v.charts
+        ? ipChartsHtml(rows.map(({ sym, tv, a }) => ({ sym, tv, extra: statusTxt(a) })), v)
+        : `<div class="table-scroll"><table class="lead-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
       : `<p class="ip-hint">${de ? "Keine Neulinge – Filter lockern." : "No newcomers – loosen the filters."}</p>`}`;
 
   box.querySelectorAll("[data-ipo]").forEach((el) => el.onchange = () => {
     prefSet(`ip_ipo_${el.dataset.ipo}`, el.value.trim());
     renderIpoTab();
   });
+  wireIpView(box, renderIpoTab);
   const txtBtn = box.querySelector(".ipo-txt-btn"), copyBtn = box.querySelector(".ipo-copy-btn");
   txtBtn.onclick = () => ipoExport(txtBtn, "txt");
   copyBtn.onclick = () => ipoExport(copyBtn, "copy");
@@ -4518,9 +4614,16 @@ async function renderGlbTab() {
     return;
   }
   await ensureLeadersData();
+  if (!_IP) { try { _IP = await import("./inPlayHorizon.js?v=" + Date.now()); } catch (e) { console.error(e); } }   // rsTier
+  if (_inPlaySub !== "glb") return;
   const exch = new Map();
   for (const c of Object.values(_leadersCons?.themes || {}))
     for (const tv of c.tickers || []) if (tv.includes(":")) exch.set(tv.split(":").pop().replace(/\./g, "-").toUpperCase(), tv);
+  // Industry je Ticker (data.json), um Häufungen zu erkennen.
+  const indOf = new Map();
+  for (const [name, row] of Object.entries(_lastIndustries || {}))
+    for (const tk of row?.tickers || []) indOf.set(String(tk).toUpperCase(), name);
+  const v = ipView();
 
   const get = (n) => prefGet(`ip_glb_${n}`);
   const num = (v, d) => { const x = Number(String(v ?? "").trim().replace(",", ".")); return v !== null && v !== "" && Number.isFinite(x) && x >= 0 ? x : d; };
@@ -4531,7 +4634,7 @@ async function renderGlbTab() {
   const rows = all.filter((r) =>
     (s.minDvolM <= 0 || (r.dvol50 != null && r.dvol50 >= s.minDvolM * 1e6)) &&
     (r.atr14 ?? 0) >= s.minAtr && (!s.rwb || r.rwb === true) && (!s.stage2 || r.stage2 === true))
-    .map((r) => ({ ...r, tv: exch.get(r.sym.toUpperCase()) ?? r.sym.replace(/-/g, ".") }))
+    .map((r) => ({ ...r, tv: exch.get(r.sym.toUpperCase()) ?? r.sym.replace(/-/g, "."), industry: indOf.get(r.sym.toUpperCase()) ?? null }))
     .sort((a, b) => rank(a) - rank(b)
       || (a.status === "near" ? (b.dist_pct ?? -1e9) - (a.dist_pct ?? -1e9) : 0)
       || (b.dvol50 ?? 0) - (a.dvol50 ?? 0));
@@ -4545,14 +4648,22 @@ async function renderGlbTab() {
     near: `<span class="lead-warn">${de ? "Nahe Green Line" : "Near green line"}</span>`,
     glb_failed: `<span class="lead-neg">${de ? "Fehl-GLB" : "Failed GLB"}</span>`,
   })[st] || esc(st);
-  const head = ["Ticker", "Green Line", de ? "seit" : "since", "Close", de ? "Abstand" : "Distance", de ? "GLB am" : "GLB on",
+  // Häufung: Industries mit >= 2 Treffern nach Filter (ohne Fehl-GLB), häufigste zuerst.
+  const cnt = new Map();
+  for (const r of rows) if (r.industry && r.status !== "glb_failed") cnt.set(r.industry, (cnt.get(r.industry) || 0) + 1);
+  const cluster = [...cnt].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 6);
+  const clusterHtml = cluster.length
+    ? `<p class="picks-subtitle ip-cluster"><b>${de ? "Häufung" : "Clusters"}:</b> ${cluster.map(([n, c]) => `${esc(n)} (${c})`).join(" · ")} <span class="lead-dim">${de ? "(ohne Fehl-GLB)" : "(excl. failed GLB)"}</span></p>`
+    : "";
+  const head = ["Ticker", "Industry", "Green Line", de ? "seit" : "since", "Close", de ? "Abstand" : "Distance", de ? "GLB am" : "GLB on",
     de ? "Vol (Woche)" : "Vol (week)", "RWB", "Stage 2", "🔵", "Status"].map((h) => `<th>${h}</th>`).join("");
-  const body = rows.map((r) => `<tr>
-      <td><a class="lead-name" href="https://finviz.com/quote.ashx?t=${encodeURIComponent(r.sym)}" target="_blank" rel="noopener" title="${esc(r.tv)}">${esc(r.sym)}</a></td>
+  const body = rows.map((r) => { const rs = ipRsAttrs(r.sym, v); return `<tr>
+      <td><a class="lead-name${rs.cls}" href="https://finviz.com/quote.ashx?t=${encodeURIComponent(r.sym)}" target="_blank" rel="noopener" title="${esc(`${r.tv} · ${rs.title}`)}">${esc(r.sym)}</a></td>
+      <td class="ip-ind">${esc(r.industry ?? "—")}</td>
       <td>${px(r.gl)}</td><td>${esc(r.gl_since ?? "—")}</td><td>${px(r.close)}</td>
       <td>${r.dist_pct == null ? "—" : `${r.dist_pct > 0 ? "+" : ""}${r.dist_pct.toFixed(1)} %`}</td>
       <td>${esc(r.glb_date ?? "—")}</td><td>${r.glb_volx == null ? "—" : `${r.glb_volx.toFixed(1)}×`}</td>
-      <td>${mk(r.rwb)}</td><td>${mk(r.stage2)}</td><td>${r.blue_dot ? "🔵" : "—"}</td><td>${statusTxt(r.status)}</td></tr>`).join("");
+      <td>${mk(r.rwb)}</td><td>${mk(r.stage2)}</td><td>${r.blue_dot ? "🔵" : "—"}</td><td>${statusTxt(r.status)}</td></tr>`; }).join("");
 
   const src = esc(_glbData.source || "https://wishingwealthblog.com/glossary/");
   box.innerHTML = `<div class="heading-group"><h2>&#128994; In Play · GLB (Dr. Eric Wish)</h2></div>
@@ -4573,9 +4684,13 @@ async function renderGlbTab() {
         <button class="top20-btn glb-copy-btn">⧉ ${de ? "Kopieren" : "Copy"}</button>
       </span>
     </div>
+    ${ipViewBarHtml(v, de)}
     <p class="picks-subtitle lead-meta">${de ? "Stand" : "As of"} ${esc(_glbData.data_date)} · ${all.length} ${de ? "Kandidaten" : "candidates"} · ${rows.length} ${de ? "nach Filter" : "after filter"}</p>
+    ${clusterHtml}
     ${rows.length
-      ? `<div class="table-scroll"><table class="lead-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
+      ? v.charts
+        ? ipChartsHtml(rows.map((r) => ({ sym: r.sym, tv: r.tv, extra: `${statusTxt(r.status)}${r.blue_dot ? " 🔵" : ""}${r.industry ? ` · ${esc(r.industry)}` : ""}` })), v)
+        : `<div class="table-scroll"><table class="lead-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`
       : `<p class="ip-hint">${de ? "Keine Kandidaten – Filter lockern." : "No candidates – loosen the filters."}</p>`}`;
 
   box.querySelectorAll("[data-glb]").forEach((el) => el.onchange = () => {
@@ -4586,6 +4701,7 @@ async function renderGlbTab() {
     prefSet(`ip_glb_${el.dataset.glbchk}`, el.checked ? "1" : "0");
     renderGlbTab();
   });
+  wireIpView(box, renderGlbTab);
   const txtBtn = box.querySelector(".glb-txt-btn"), copyBtn = box.querySelector(".glb-copy-btn");
   txtBtn.onclick = () => glbExport(txtBtn, "txt");
   copyBtn.onclick = () => glbExport(copyBtn, "copy");

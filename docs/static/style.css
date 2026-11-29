@@ -935,3 +935,15 @@ details.wp-details { margin-bottom: 18px; }
 .ip-card .lead-card__head { margin-bottom: 6px; }
 .ip-card .lead-chips { margin-bottom: 0; }
 .ip-hint { color: var(--text-dim); font-size: 13px; }
+
+/* ── In-Play: RS-Rahmen (Stufen nach RS-Rating) und Mini-Charts ─────────── */
+.ip-rs { border: 2px solid transparent; border-radius: 5px; padding: 0 4px; }
+.lead-chip.ip-rs { padding: 2px 7px; }
+.ip-rs--90 { border-color: #16a34a; box-shadow: 0 0 0 1px #16a34a55; }
+.ip-rs--80 { border-color: #22c55e; }
+.ip-rs--70 { border-color: #86efac; }
+.ip-rs--50 { border-color: #facc15; }
+.ip-rs--0  { border-color: #ef4444; }
+.ip-chart figcaption .exp-chart-nums { font-size: 11px; }
+.ip-cluster { margin: 0 0 8px; }
+.lead-table td.ip-ind { text-align: left; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
