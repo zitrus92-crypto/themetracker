@@ -270,3 +270,12 @@ test("Industry-Hitze: schwächeres Perzentil beider Fenster, Default 75", () => 
   assert.equal(rows[1].hz_day, null);
   assert.equal(FIELDS.hz_day.def, 75);
 });
+
+test("Industry-heiß-Filter: Schwellenwert selbst besteht (≥ / ≤)", () => {
+  const g = (op) => [{ mode: "all", filters: [{ field: "hz_swing", op, value: 75, on: true, ipo: false }] }];
+  const rows = [{ sym: "EQ", hz_swing: 75, nb: 400 }, { sym: "LO", hz_swing: 74.9, nb: 400 }];
+  assert.deepEqual(applyGroups(rows, g(">")).map((r) => r.sym), ["EQ"]);
+  assert.deepEqual(applyGroups(rows, g("<")).map((r) => r.sym), ["EQ", "LO"]);
+  // andere Felder bleiben strikt
+  assert.equal(applyGroups([{ sym: "A", adr: 5, nb: 400 }], [{ mode: "all", filters: [{ field: "adr", op: ">", value: 5, on: true, ipo: false }] }]).length, 0);
+});

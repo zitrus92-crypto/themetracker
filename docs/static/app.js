@@ -4537,7 +4537,7 @@ function scrPanelHtml(de) {
         </div>` : `<span class="scr-filter__label">${esc(def.label)}</span>
           ${def.kind === "text"
             ? `<span class="scr-op scr-op--static">∋</span>`
-            : `<button class="scr-op" data-scr="op" data-g="${gi}" data-f="${fi}" title="${de ? "Operator umschalten" : "Toggle operator"}">${f.op === "<" ? "&lt;" : "&gt;"}</button>`}
+            : `<button class="scr-op" data-scr="op" data-g="${gi}" data-f="${fi}" title="${de ? "Operator umschalten" : "Toggle operator"}">${def.gte ? (f.op === "<" ? "≤" : "≥") : f.op === "<" ? "&lt;" : "&gt;"}</button>`}
           <button class="scr-ipo-tg${f.ipo ? " on" : ""}" data-scr="ipo" data-g="${gi}" data-f="${fi}" title="${de ? `IPO-Ausnahme: junge Aktien (< ${_SCR.YOUNG_BARS} Handelstage) ohne Wert bestehen diesen Filter` : `IPO exception: young stocks (< ${_SCR.YOUNG_BARS} trading days) without a value pass this filter`}">IPO</button>
           <span class="scr-val"><input data-scr="val" data-g="${gi}" data-f="${fi}" value="${esc(String(f.value ?? ""))}" ${def.kind === "text" ? "" : `inputmode="decimal"`} aria-label="${esc(def.label)}">${def.unit ? `<em>${esc(def.unit)}</em>` : ""}</span>
           <button class="scr-x" data-scr="delfilter" data-g="${gi}" data-f="${fi}" title="${de ? "Filter entfernen" : "Remove filter"}">✕</button>

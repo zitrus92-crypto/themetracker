@@ -50,9 +50,9 @@ export const FIELDS = {
   gdr:   { label: "Gap Down Reversal (1 = ja)", unit: "", scale: 1, kind: "num" },
   near:  { label: "Nähe zu MA",        unit: "",      scale: 1,   kind: "near" },
   // Heiße Industry (wie In Play Day/Swing/Position): schwächeres Perzentil der beiden Fenster
-  hz_day:   { label: "Industry heiß 1T ∩ 1W · Day",      unit: "Pzt", scale: 1, kind: "num", def: 75 },
-  hz_swing: { label: "Industry heiß 1W ∩ 1M · Swing",    unit: "Pzt", scale: 1, kind: "num", def: 75 },
-  hz_pos:   { label: "Industry heiß 1M ∩ 3M · Position", unit: "Pzt", scale: 1, kind: "num", def: 75 },
+  hz_day:   { label: "Industry heiß 1T ∩ 1W · Day",      unit: "Pzt", scale: 1, kind: "num", def: 75, gte: true },
+  hz_swing: { label: "Industry heiß 1W ∩ 1M · Swing",    unit: "Pzt", scale: 1, kind: "num", def: 75, gte: true },
+  hz_pos:   { label: "Industry heiß 1M ∩ 3M · Position", unit: "Pzt", scale: 1, kind: "num", def: 75, gte: true },
   ind:   { label: "Industry",          unit: "",      scale: 1,   kind: "text" },
 };
 
@@ -271,6 +271,8 @@ function passes(row, f) {
   }
   if (!isNum(v)) return !!f.ipo && isNum(row.nb) && row.nb < YOUNG_BARS;
   const t = Number(f.value) * def.scale;
+  // gte-Felder (Industry heiß) wie In Play: Schwellenwert selbst besteht (≥ bzw. ≤).
+  if (def.gte) return f.op === "<" ? v <= t : v >= t;
   return f.op === "<" ? v < t : v > t;
 }
 
