@@ -271,3 +271,23 @@ def build_out(rows, shares, industry_of, data_date, today):
         out_rows[tk] = [m.get(f) for f in FIELDS] + [mcap, industry_of.get(tk)]
     return {"schema_version": 1, "date": today, "data_date": data_date,
             "fields": fields, "rows": out_rows}
+
+
+ETF_MIN_DVOL = 1e6     # darunter gilt eine Themen-ETF als illiquide und wird ausgeblendet
+
+
+def build_etf_out(rows, universe, data_date, today, min_dvol=ETF_MIN_DVOL):
+    """Themen-ETFs: aktive Zeilen (Kennzahlen + Name/Thema/Prio) und ausgeblendete
+    mit Grund (kein Kurs am letzten Tag / illiquide). Automatische Wartung."""
+    fields = FIELDS + ["name", "theme", "prio"]
+    out_rows, hidden = {}, []
+    for e in universe:
+        t, m = e["ticker"], rows.get(e["ticker"])
+        if m is None:
+            hidden.append({"t": t, "theme": e["theme"], "reason": "kein Kurs"})
+        elif not m.get("dv20") or m["dv20"] < min_dvol:
+            hidden.append({"t": t, "theme": e["theme"], "reason": "illiquide"})
+        else:
+            out_rows[t] = [m.get(f) for f in FIELDS] + [e["name"], e["theme"], e["priority"]]
+    return {"schema_version": 1, "date": today, "data_date": data_date,
+            "fields": fields, "rows": out_rows, "hidden": hidden}

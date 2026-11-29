@@ -225,5 +225,27 @@ class TestWeinstein(unittest.TestCase):
         self.assertIsNotNone(m["m_s20"])
 
 
+
+
+class TestThemeEtfOut(unittest.TestCase):
+    def test_active_and_hidden(self):
+        universe = [
+            {"ticker": "CIBR", "name": "First Trust Cyber", "theme": "Cybersecurity", "priority": 1},
+            {"ticker": "BUG", "name": "Global X Cyber", "theme": "Cybersecurity", "priority": 2},
+            {"ticker": "DEAD", "name": "Closed ETF", "theme": "Nuclear", "priority": 3},
+            {"ticker": "TINY", "name": "Tiny ETF", "theme": "Nuclear", "priority": 3},
+        ]
+        base = {k: None for k in sd.FIELDS}
+        rows = {"CIBR": {**base, "px": 70.0, "dv20": 50e6}, "BUG": {**base, "px": 30.0, "dv20": 5e6},
+                "TINY": {**base, "px": 10.0, "dv20": 0.2e6}}
+        out = sd.build_etf_out(rows, universe, "2026-11-27", "2026-11-28")
+        self.assertEqual(out["fields"][-3:], ["name", "theme", "prio"])
+        self.assertEqual(sorted(out["rows"]), ["BUG", "CIBR"])
+        self.assertEqual(out["rows"]["CIBR"][-3:], ["First Trust Cyber", "Cybersecurity", 1])
+        self.assertEqual(out["hidden"], [{"t": "DEAD", "theme": "Nuclear", "reason": "kein Kurs"},
+                                         {"t": "TINY", "theme": "Nuclear", "reason": "illiquide"}])
+        self.assertEqual(out["data_date"], "2026-11-27")
+
+
 if __name__ == "__main__":
     unittest.main()

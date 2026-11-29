@@ -34,6 +34,7 @@ from pathlib import Path
 
 import glb
 import screener_data
+from etf_universe import THEMATIC_ETFS
 
 DATA_DIR = Path(__file__).parent / "docs" / "data"
 CONSTITUENTS_PATH = DATA_DIR / "theme_constituents.json"
@@ -42,6 +43,7 @@ IPO_PATH = DATA_DIR / "ipo_bars.json"
 GLB_PATH = DATA_DIR / "glb.json"
 SCREENER_PATH = DATA_DIR / "screener.json"
 SHARES_PATH = DATA_DIR / "shares_cache.json"
+THEME_ETF_PATH = DATA_DIR / "theme_etfs.json"
 GLB_SOURCE = "https://wishingwealthblog.com/glossary/"
 
 SCHEMA_VERSION = 3   # v2: o/l/v ueber SHORT_BARS=57, rs_universe; v3: inplay_universe
@@ -409,7 +411,9 @@ def fetch_bars_and_universe(keep: list, broad: list, cfg: dict = LEADERS_CONFIG,
                 print(f"      WARNING: Screener {tk} uebersprungen ({e})")
 
     broad_set = set(broad)
-    order = [tk for tk in dict.fromkeys(list(keep) + list(broad) + [etf_sym]) if tk != bench]
+    # scr_set kann Ticker ausserhalb des Industry-Universums enthalten (Themen-ETFs).
+    extra = sorted(scr_set - set(broad) - set(keep))
+    order = [tk for tk in dict.fromkeys(list(keep) + list(broad) + extra + [etf_sym]) if tk != bench]
     chunks = [order[i:i + cfg["CHUNK"]] for i in range(0, len(order), cfg["CHUNK"])]
     for i, chunk in enumerate(chunks, 1):
         try:
@@ -542,8 +546,12 @@ def build_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
     ipo_set = {tk for tk in broad if tk not in excluded} if industries else set()
     # Monatsabruf erst nach SPY (siehe fetch_bars_and_universe).
     glb_fetch = (lambda: fetch_monthly(sorted(ipo_set), cfg)) if ipo_set else None
+    theme_etf_tk = [e["ticker"] for e in THEMATIC_ETFS]
     master, bars, universe, inplay, ipo, etf, glb_rows, scr_rows = fetch_bars_and_universe(
-        keep, broad, cfg, ipo_set=ipo_set, glb_fetch=glb_fetch, scr_set=ipo_set)
+        keep, broad, cfg, ipo_set=ipo_set, glb_fetch=glb_fetch,
+        scr_set=ipo_set | set(theme_etf_tk))
+    # Themen-ETFs aus dem Aktien-Screener herausnehmen -> eigene Datei.
+    theme_etf_rows = {t: scr_rows.pop(t) for t in theme_etf_tk if t in scr_rows}
     print(f"    Kursdaten: {len(bars) - 1}/{len(keep)} Konstituenten, "
           f"RS-Universum {len(universe)}/{len(broad)} mit vollstaendiger Historie, "
           f"In-Play-Universum {len(inplay)}, IPO-Neulinge {len(ipo)}.")
@@ -649,11 +657,17 @@ def build_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
                   f"{sum(1 for r in scr_out['rows'].values() if r[-2])}.")
     except Exception as e:
         print(f"    WARNING: Screener nicht erstellt ({e})")
-    return const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache
+    etf_out = None
+    try:
+        etf_out = screener_data.build_etf_out(theme_etf_rows, THEMATIC_ETFS, master[-1], today)
+        print(f"    Themen-ETFs: {len(etf_out['rows'])} aktiv, {len(etf_out['hidden'])} ausgeblendet.")
+    except Exception as e:
+        print(f"    WARNING: Themen-ETFs nicht erstellt ({e})")
+    return const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache, etf_out
 
 
 def write_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEADERS_CONFIG) -> dict:
-    const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache = build_leaders(themes, industries, cfg)
+    const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache, etf_out = build_leaders(themes, industries, cfg)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     CONSTITUENTS_PATH.write_text(
         json.dumps(const_out, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -677,7 +691,8 @@ def write_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
             print(f"    WARNING: glb.json nicht geschrieben ({e}) — alte Datei bleibt.")
     # Screener + Aktienanzahl-Cache zuletzt und isoliert.
     for path, payload, label in ((SHARES_PATH, shares_cache, "shares_cache.json"),
-                                 (SCREENER_PATH, scr_out, "screener.json")):
+                                 (SCREENER_PATH, scr_out, "screener.json"),
+                                 (THEME_ETF_PATH, etf_out, "theme_etfs.json")):
         if payload is None:
             continue
         try:
