@@ -4519,7 +4519,15 @@ function scrPanelHtml(de) {
         const def = F[f.field];
         return `<div class="scr-filter${f.on ? "" : " scr-filter--off"}">
           <label class="scr-check"><input type="checkbox" data-scr="on" data-g="${gi}" data-f="${fi}"${f.on ? " checked" : ""}><span></span></label>
-          ${def.kind === "cmp" ? `<span class="scr-cmp">
+          ${def.kind === "near" ? `<span class="scr-filter__label">${de ? "Nähe zu" : "Near"}</span>
+          <span class="scr-cmp">
+            <select data-scr="cmpa" data-g="${gi}" data-f="${fi}" aria-label="MA">${_SCR.MA_OPTS.filter(([k]) => k !== "px").map(([k, l]) => `<option value="${k}"${k === f.a ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+          </span>
+          <span class="scr-op scr-op--static">≤</span>
+          <span class="scr-val"><input data-scr="val" data-g="${gi}" data-f="${fi}" value="${esc(String(f.value ?? ""))}" inputmode="decimal" aria-label="${de ? "Maximaler Abstand" : "Max distance"}"></span>
+          <select data-scr="nearunit" data-g="${gi}" data-f="${fi}" aria-label="${de ? "Einheit" : "Unit"}" title="${de ? "Abstand Kurs ↔ MA in % oder als Vielfaches der ADR %" : "Price-to-MA distance in % or as a multiple of ADR %"}">${_SCR.NEAR_UNITS.map(([k, l]) => `<option value="${k}"${k === f.unit ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+          <button class="scr-x" data-scr="delfilter" data-g="${gi}" data-f="${fi}" title="${de ? "Filter entfernen" : "Remove filter"}">✕</button>
+        </div>` : def.kind === "cmp" ? `<span class="scr-cmp">
             <select data-scr="cmpa" data-g="${gi}" data-f="${fi}" aria-label="MA A">${_SCR.MA_OPTS.map(([k, l]) => `<option value="${k}"${k === f.a ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
             <button class="scr-op" data-scr="op" data-g="${gi}" data-f="${fi}" title="${de ? "Operator umschalten" : "Toggle operator"}">${f.op === "<" ? "&lt;" : "&gt;"}</button>
             <select data-scr="cmpb" data-g="${gi}" data-f="${fi}" aria-label="MA B">${_SCR.MA_OPTS.map(([k, l]) => `<option value="${k}"${k === f.b ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
@@ -4822,11 +4830,17 @@ function wireScr(box, de) {
       el.onchange = () => {
         const k = el.value; if (!k) return;
         const def = _SCR.FIELDS[k];
-        _scrGroups[+el.dataset.g].filters.push(def.kind === "cmp"
+        _scrGroups[+el.dataset.g].filters.push(def.kind === "near"
+          ? { field: k, a: "m_e21", unit: "adr", op: "<", value: 1, on: true, ipo: false }
+          : def.kind === "cmp"
           ? { field: k, a: "m_e10", op: ">", b: "m_e20", value: "", on: true, ipo: false }
           : { field: k, op: def.kind === "text" ? "contains" : ">", value: "", on: true, ipo: false });
         rerenderAll();
       };
+      return;
+    }
+    if (kind === "nearunit") {
+      el.onchange = () => { const [g, fi] = at(el); g.filters[fi].unit = el.value === "pct" ? "pct" : "adr"; scrSave(); scrRefreshResults(box, de); };
       return;
     }
     if (kind === "cmpa" || kind === "cmpb") {

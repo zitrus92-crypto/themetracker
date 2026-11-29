@@ -27,11 +27,13 @@ SCREEN_CFG = {
     "W_SMA": 30, "W_SLOPE": 4, "MRS_WEEKS": 52,
     "FLAT_PCT": 0.5,        # |Steigung SMA30W ueber 4 Wochen| darunter = flach (Stage 1/3)
     "EARLY_WEEKS": 13, "EARLY_MAX_PCT": 15.0,
+    "GDR_TOL": 0.2,         # Gap Down Reversal: Schluss darf so viel % unter Vortagesschluss liegen (Meeting Lines)
+    "LSR_CAP": 99.0,        # Unterer Schatten / Koerper bei Doji (Koerper ~0) gedeckelt
     "PRIOR_RISE_WEEKS": 26, "PRIOR_RISE_PCT": 10.0,   # flach nach Anstieg -> Stage 3
     # Bull Snort (Oliver Kell, Deepvue-Scan): alle Regeln am selben Tag
     "BULL_SNORT": {"DAYS": 20, "MIN_PX": 5.0, "RV": 3.0, "RV_BARS": 20, "CHG": 3.0,
                    "DVOL": 20e6, "DCR": 50.0},
-    "EMA": [8, 10, 20, 21, 50], "SMA_D": [10, 20, 50, 150, 200], "SMA_W": [10, 30, 40],     # junge Aktien: $-Vol/ADR/ATR ueber vorhandene Bars ab 5 Tagen
+    "EMA": [8, 10, 20, 21, 50, 65], "SMA_D": [10, 20, 50, 150, 200], "SMA_W": [10, 30, 40],     # junge Aktien: $-Vol/ADR/ATR ueber vorhandene Bars ab 5 Tagen
     "SHARES_MAX_AGE_DAYS": 7,
     "SHARES_MIN_COVERAGE": 0.5,
     "SHARES_WORKERS": 4,
@@ -39,12 +41,13 @@ SCREEN_CFG = {
     "SHARES_RETRY_SLEEP": 30,     # Sekunden Pause vor dem 2. Durchgang
 }
 
-MA_KEYS = ["m_e8", "m_e10", "m_e20", "m_e21", "m_e50", "m_s10", "m_s20", "m_s50", "m_s150",
+MA_KEYS = ["m_e8", "m_e10", "m_e20", "m_e21", "m_e50", "m_e65", "m_s10", "m_s20", "m_s50", "m_s150",
            "m_s200", "m_w10", "m_w30", "m_w40"]
 FIELDS = ["px", "p1w", "p1m", "p3m", "p6m", "p12m", "dv20", "dv50",
           "d50", "d200", "s200", "adr", "atr", "dh", "nb",
           "w30", "w30s", "w30t", "mrs", "stage",
-          "chg1d", "rv20", "dvd", "dcr", "bs_last", "bs_n"] + MA_KEYS
+          "chg1d", "rv20", "dvd", "dcr", "bs_last", "bs_n",
+          "ins", "rngadr", "lsr", "gdr"] + MA_KEYS
 
 
 def _win(x, n, end=None):
@@ -60,7 +63,7 @@ def _r(x, d=2):
     return None if x is None else round(x, d)
 
 
-def metrics(c, h, l, v, cfg=SCREEN_CFG, dates=None, bench=None):
+def metrics(c, h, l, v, cfg=SCREEN_CFG, dates=None, bench=None, o=None):
     """Kennzahlen am letzten Bar oder None (kein letzter Close).
 
     Junge Aktien (Historie kuerzer als das Fenster, davor nur None = IPO):
@@ -114,6 +117,7 @@ def metrics(c, h, l, v, cfg=SCREEN_CFG, dates=None, bench=None):
     out["bs_last"] = (len(c) - 1 - ev[0]["i"]) if ev else None
     out["bs_n"] = len(ev)
     out["_bs"] = ev          # Einzelereignisse fuer bull_snorts.json (nicht in FIELDS)
+    out.update(candle_values(o, c, h, l, out["adr"], cfg))
     out.update(weinstein(dates, c, bench, cfg))
     out.update(ma_values(dates, c, cfg))
     return out
@@ -205,6 +209,36 @@ def ma_values(dates, c, cfg=SCREEN_CFG):
     wc = _weekly_closes(dates, c)[0] if dates else []
     for n in cfg["SMA_W"]:
         out[f"m_w{n}"] = _r((sum(wc[-n:]) / n / last - 1) * 100) if len(wc) >= n else None
+    return out
+
+
+def candle_values(o, c, h, l, adr, cfg=SCREEN_CFG):
+    """Kerzen-Trigger am letzten Bar (Playbook-Setups nach Jack Corsellis):
+    ins    = Inside Day (Hoch <= Vortageshoch und Tief >= Vortagestief), 1/0
+    rngadr = Tagesspanne (H/L - 1 in %) als Vielfaches der ADR % (eng < ~0,6)
+    lsr    = unterer Schatten / Koerper (Hammer >= 2, Takuri >= 3, Doji = Deckel)
+    gdr    = Gap Down Reversal, 1/0: Vortag rot, Eroeffnung unter Vortagesschluss,
+             Tag gruen, Schluss mindestens auf Vortagesschluss (GDR_TOL Toleranz).
+    Fehlende Daten -> None."""
+    out = {"ins": None, "rngadr": None, "lsr": None, "gdr": None}
+    n = len(c)
+    if n < 1 or None in (c[-1], h[-1], l[-1]):
+        return out
+    if n >= 2 and h[-2] is not None and l[-2] is not None:
+        out["ins"] = int(h[-1] <= h[-2] and l[-1] >= l[-2])
+    if adr and l[-1] > 0:
+        out["rngadr"] = _r((h[-1] / l[-1] - 1) * 100 / adr)
+    op = o[-1] if o else None
+    if op is None:
+        return out
+    body = abs(c[-1] - op)
+    low_sh = min(c[-1], op) - l[-1]
+    if h[-1] > l[-1]:
+        cap = cfg["LSR_CAP"]
+        out["lsr"] = _r(min(cap, low_sh / body)) if body > 0 else (cap if low_sh > 0 else 0.0)
+    if n >= 2 and o[-2] is not None and c[-2] is not None:
+        out["gdr"] = int(c[-2] < o[-2] and op < c[-2] and c[-1] > op
+                         and c[-1] >= c[-2] * (1 - cfg["GDR_TOL"] / 100))
     return out
 
 

@@ -43,6 +43,12 @@ export const FIELDS = {
   dcr:   { label: "DCR",               unit: "%",     scale: 1,   kind: "num" },
   bs_last: { label: "Tage seit Bull Snort", unit: "T", scale: 1,  kind: "num" },
   bs_n:  { label: "Bull Snorts (20 T)", unit: "",     scale: 1,   kind: "num" },
+  // Kerzen-Trigger (letzter Handelstag, Playbook nach Jack Corsellis)
+  ins:   { label: "Inside Day (1 = ja)", unit: "",  scale: 1,   kind: "num" },
+  rngadr: { label: "Spanne heute / ADR", unit: "×",  scale: 1,   kind: "num" },
+  lsr:   { label: "Unterer Schatten / Körper", unit: "×", scale: 1, kind: "num" },
+  gdr:   { label: "Gap Down Reversal (1 = ja)", unit: "", scale: 1, kind: "num" },
+  near:  { label: "Nähe zu MA",        unit: "",      scale: 1,   kind: "near" },
   ind:   { label: "Industry",          unit: "",      scale: 1,   kind: "text" },
 };
 
@@ -54,11 +60,13 @@ const AS_FROM = { as1w: "p1w", as1m: "p1m", as3m: "p3m", as6m: "p6m", as12m: "p1
 
 /** Operanden des MA-Vergleichs: Datenfeld (MA relativ zum Kurs in %) -> Name. Kurs = 0. */
 export const MA_OPTS = [
-  ["px", "Kurs"], ["m_e8", "EMA 8"], ["m_e10", "EMA 10"], ["m_e20", "EMA 20"], ["m_e21", "EMA 21"], ["m_e50", "EMA 50"],
+  ["px", "Kurs"], ["m_e8", "EMA 8"], ["m_e10", "EMA 10"], ["m_e20", "EMA 20"], ["m_e21", "EMA 21"], ["m_e50", "EMA 50"], ["m_e65", "EMA 65"],
   ["m_s10", "SMA 10"], ["m_s20", "SMA 20"], ["m_s50", "SMA 50"], ["m_s150", "SMA 150"], ["m_s200", "SMA 200"],
   ["m_w10", "SMA 10W"], ["m_w30", "SMA 30W"], ["m_w40", "SMA 40W"],
 ];
 const MA_KEYS = new Set(MA_OPTS.map(([k]) => k));
+/** Einheit der MA-Nähe: Prozent oder Vielfaches der ADR % (Standard 1× ADR). */
+export const NEAR_UNITS = [["adr", "× ADR"], ["pct", "%"]];
 const maVal = (row, k) => (k === "px" ? (isNum(row.px) ? 0 : null) : row[k]);
 
 /** Deepvue-Vorlage aus dem Screenshot ("Include Type: Stocks" ist durch das Universum erfüllt). */
@@ -83,6 +91,23 @@ const numOrBlank = (v) => {
 /** Eingebaute Vorlagen (nicht löschbar). */
 export const PRESETS = {
   deepvue: { label: "Standard", groups: () => defaultGroups() },
+  corsellis: {
+    label: "Leader an Key-MA (Corsellis)",
+    // Jack Corsellis: RS-Leader mit intaktem EMA-Trend, Kurs höchstens 1× ADR um EMA 10/21/50.
+    // Letzte Gruppe: Kerzen-Trigger (TB / SDT / GDR), standardmäßig aus – bei Bedarf einschalten.
+    groups: () => {
+      const f = (field, op, value, ipo = false, on = true) => ({ field, op, value, on, ipo });
+      const cmp = (a, b) => ({ field: "macmp", a, op: ">", b, value: "", on: true, ipo: false });
+      const near = (a) => ({ field: "near", a, unit: "adr", op: "<", value: 1, on: true, ipo: false });
+      return [
+        { mode: "all", filters: [f("dv20", ">", 50), f("adr", ">", 4.5)] },
+        { mode: "any", filters: [f("rs", ">", 85), f("as3m", ">", 90, true)] },
+        { mode: "all", filters: [cmp("m_e10", "m_e21"), cmp("m_e21", "m_e50")] },
+        { mode: "any", filters: [near("m_e10"), near("m_e21"), near("m_e50")] },
+        { mode: "any", filters: [f("ins", ">", 0, false, false), f("lsr", ">", 2, false, false), f("gdr", ">", 0, false, false)] },
+      ];
+    },
+  },
   weinstein: {
     label: "Stage 2 früh (Weinstein)",
     // Eigene Auslegung: Kaufzone < 15 % über SMA 30W, SMA 30W steigt merklich (> 0,5 % in 4 Wochen,
@@ -122,7 +147,15 @@ export function sanitizeGroups(g) {
   if (!Array.isArray(g)) return defaultGroups();
   const out = g.filter((x) => x && Array.isArray(x.filters)).map((x) => ({
     mode: x.mode === "any" ? "any" : "all",
-    filters: x.filters.filter((f) => f && FIELDS[f.field]).map((f) => FIELDS[f.field].kind === "cmp" ? {
+    filters: x.filters.filter((f) => f && FIELDS[f.field]).map((f) => FIELDS[f.field].kind === "near" ? {
+      field: f.field,
+      a: MA_KEYS.has(f.a) && f.a !== "px" ? f.a : "m_e21",
+      unit: f.unit === "pct" ? "pct" : "adr",
+      op: "<",
+      value: numOrBlank(f.value),
+      on: f.on !== false,
+      ipo: f.ipo === true,
+    } : FIELDS[f.field].kind === "cmp" ? {
       field: f.field,
       a: MA_KEYS.has(f.a) ? f.a : "m_e10",
       op: f.op === "<" ? "<" : ">",
@@ -177,6 +210,12 @@ function passes(row, f) {
     if (!isNum(a) || !isNum(b)) return !!f.ipo && isNum(row.nb) && row.nb < YOUNG_BARS;
     return f.op === "<" ? a < b : a > b;
   }
+  if (def.kind === "near") {
+    const m = row[f.a], adr = row.adr;
+    const lim = f.unit === "pct" ? Number(f.value) : isNum(adr) ? Number(f.value) * adr : null;
+    if (!isNum(m) || !isNum(lim)) return !!f.ipo && isNum(row.nb) && row.nb < YOUNG_BARS;
+    return Math.abs(m) <= lim;
+  }
   const v = row[f.field];
   if (def.kind === "text") {
     if (v == null) return !!f.ipo && isNum(row.nb) && row.nb < YOUNG_BARS;
@@ -189,6 +228,7 @@ function passes(row, f) {
 
 const active = (f) => f.on && FIELDS[f.field]
   && (FIELDS[f.field].kind === "cmp" ? MA_KEYS.has(f.a) && MA_KEYS.has(f.b)
+    : FIELDS[f.field].kind === "near" ? MA_KEYS.has(f.a) && isNum(Number(f.value)) && String(f.value).trim() !== ""
     : FIELDS[f.field].kind === "text" ? String(f.value ?? "").trim() !== "" : isNum(Number(f.value)) && String(f.value).trim() !== "");
 
 /** Zeilen, die alle Gruppen bestehen (Gruppe ohne aktive Filter = bestanden). */

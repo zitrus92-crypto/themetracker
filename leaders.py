@@ -405,7 +405,7 @@ def fetch_bars_and_universe(keep: list, broad: list, cfg: dict = LEADERS_CONFIG,
             try:
                 if tk in scr_set and a["c"] and a["c"][-1] is not None:
                     m = screener_data.metrics(a["c"], a["h"], a["l"], a["v"],
-                                              dates=master, bench=bars[bench]["c"])
+                                              dates=master, bench=bars[bench]["c"], o=a.get("o"))
                     if m is not None:
                         scr_rows[tk] = m
             except Exception as e:

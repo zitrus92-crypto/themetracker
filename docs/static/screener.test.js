@@ -208,5 +208,38 @@ test("Vorlage Bull Snort (Oliver Kell)", () => {
   assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK"]);
   assert.equal(PRESETS.kell.label, "Bull Snort (Oliver Kell)");
   assert.ok(FIELDS.bs_last && FIELDS.bs_n && FIELDS.dvd.scale === 1e6);
-  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "weinstein", "liquid", "kell"]);
+  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "corsellis", "weinstein", "liquid", "kell"]);
+});
+
+test("Vorlage Leader an Key-MA (Corsellis): $-Vol, ADR, RS, EMA-Trend, 1× ADR um EMA 10/21/50", () => {
+  const g = PRESETS.corsellis.groups();
+  // m_* = (MA / Kurs - 1) * 100; Aufwärtstrend: EMA 10 > 21 > 50
+  const ok = { dv20: 60e6, adr: 5, rs: 90, as3m: 50, m_e10: -1, m_e21: -6, m_e50: -12, nb: 400 };
+  const rows = [
+    { sym: "OK", ...ok },
+    { sym: "AS", ...ok, rs: 50, as3m: 95 },
+    { sym: "DV", ...ok, dv20: 50e6 },
+    { sym: "ADR", ...ok, adr: 4.5 },
+    { sym: "RS", ...ok, rs: 80, as3m: 80 },
+    { sym: "TREND", ...ok, m_e21: -0.5 },
+    { sym: "FAR", ...ok, m_e10: -6, m_e21: -9, m_e50: -15 },
+    { sym: "E21", ...ok, m_e10: 6, m_e21: 2, m_e50: -8 },
+  ];
+  assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK", "AS", "E21"]);
+  // Kerzen-Trigger-Gruppe ist standardmäßig aus, Felder vorhanden
+  assert.ok(g[4].filters.every((f) => !f.on));
+  assert.ok(FIELDS.ins && FIELDS.rngadr && FIELDS.lsr && FIELDS.gdr);
+  assert.ok(MA_OPTS.some(([k]) => k === "m_e65"));
+});
+
+test("Nähe zu MA: Einheit ADR-Vielfaches oder %, Betrag beidseitig, sanitize", () => {
+  const row = { sym: "X", adr: 4, m_e21: 3, nb: 400 };
+  const grp = (f) => [{ mode: "all", filters: [{ field: "near", a: "m_e21", op: "<", on: true, ipo: false, ...f }] }];
+  assert.equal(applyGroups([row], grp({ unit: "adr", value: 1 })).length, 1);      // 3 <= 4
+  assert.equal(applyGroups([row], grp({ unit: "adr", value: 0.5 })).length, 0);    // 3 > 2
+  assert.equal(applyGroups([{ ...row, m_e21: -3 }], grp({ unit: "pct", value: 3 })).length, 1);
+  assert.equal(applyGroups([row], grp({ unit: "pct", value: 2 })).length, 0);
+  assert.equal(applyGroups([{ ...row, adr: null }], grp({ unit: "adr", value: 1 })).length, 0);
+  const s = sanitizeGroups([{ mode: "all", filters: [{ field: "near", a: "bogus", unit: "x", value: "1,5" }] }]);
+  assert.deepEqual(s[0].filters[0], { field: "near", a: "m_e21", unit: "adr", op: "<", value: 1.5, on: true, ipo: false });
 });

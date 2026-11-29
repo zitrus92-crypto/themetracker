@@ -327,3 +327,41 @@ class TestBullSnortOut(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestCandles(unittest.TestCase):
+    cfg = sd.SCREEN_CFG
+
+    def test_inside_day_and_range(self):
+        m = sd.candle_values([10, 10.5], [10, 10.6], [12, 11], [8, 10], 5.0)
+        self.assertEqual(m["ins"], 1)
+        self.assertAlmostEqual(m["rngadr"], round(10 / 5.0, 2))
+        self.assertEqual(sd.candle_values([10, 10], [10, 10], [12, 13], [8, 9], 5.0)["ins"], 0)
+
+    def test_hammer_and_doji(self):
+        # Koerper 0,5, unterer Schatten 3 -> 6
+        self.assertEqual(sd.candle_values([None, 10], [None, 10.5], [None, 10.6], [None, 7], 5.0)["lsr"], 6.0)
+        # Doji: Koerper 0 -> Deckel
+        self.assertEqual(sd.candle_values([None, 10], [None, 10], [None, 10], [None, 7], 5.0)["lsr"], 99.0)
+
+    def test_gap_down_reversal(self):
+        # Vortag rot 12 -> 10, heute Eroeffnung 9, Schluss 10.5 -> GDR
+        self.assertEqual(sd.candle_values([12, 9], [10, 10.5], [12.2, 10.8], [9.8, 8.9], 5.0)["gdr"], 1)
+        # Meeting Lines: Schluss knapp unter Vortagesschluss (Toleranz 0,2 %)
+        self.assertEqual(sd.candle_values([12, 9], [10, 9.99], [12.2, 10], [9.8, 8.9], 5.0)["gdr"], 1)
+        # kein Gap: Eroeffnung ueber Vortagesschluss
+        self.assertEqual(sd.candle_values([12, 10.2], [10, 10.5], [12.2, 10.8], [9.8, 10], 5.0)["gdr"], 0)
+        # Vortag gruen
+        self.assertEqual(sd.candle_values([9, 9], [10, 10.5], [10.2, 10.8], [8.8, 8.9], 5.0)["gdr"], 0)
+
+    def test_without_open(self):
+        m = sd.candle_values(None, [10, 10.5], [12, 11], [8, 10], 5.0)
+        self.assertIsNone(m["lsr"])
+        self.assertIsNone(m["gdr"])
+        self.assertEqual(m["ins"], 1)
+
+    def test_metrics_includes_candles(self):
+        c, h, l, v = ramp(300)
+        m = sd.metrics(c, h, l, v, o=list(c))
+        for k in ("ins", "rngadr", "lsr", "gdr", "m_e65"):
+            self.assertIn(k, m)
