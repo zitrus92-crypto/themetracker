@@ -1154,7 +1154,7 @@ details.wp-details { margin-bottom: 18px; }
 .scr-headrow { justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .scr-modeseg { margin-left: auto; }
 
-/* Eingeklappte Filter: Seitenspalte nur so breit wie "Filter ▸", Ergebnisse nutzen den Rest. */
-@media (min-width: 701px) {
-  .scr-layout:has(> .scr-side .scr-panel:not([open])) { grid-template-columns: max-content minmax(0, 1fr); }
-}
+/* Eingeklappte Filter: "Filter ▸" als Zeile über den Ergebnissen, Ergebnisse volle Breite.
+   Klasse setzt app.js (kein :has nötig). */
+.scr-layout.scr-layout--collapsed { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.scr-layout--collapsed .scr-side { position: static; max-height: none; overflow: visible; }

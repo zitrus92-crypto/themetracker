@@ -4672,7 +4672,7 @@ async function renderScrTab() {
       ? `Screener mit Filtergruppen. <b>AS</b> = Absolute Strength: Perzentil (1–100) der reinen Kursperformance im Zeitraum gegen alle ${_scrRows.length} Aktien des Universums, 100 = beste. Innerhalb einer Gruppe <b>AND</b> (alle Filter) oder <b>OR</b> (mindestens einer), Gruppen untereinander Und. Market Cap = Aktienanzahl (Wochen-Cache) × Kurs.`
       : `Screener with filter groups. <b>AS</b> = absolute strength: percentile (1–100) of raw price performance over the period against all ${_scrRows.length} stocks of the universe, 100 = best. Within a group <b>AND</b> (all filters) or <b>OR</b> (at least one), groups combined with AND. Market cap = shares (weekly cache) × price.`}
       <span class="lead-dim">${de ? "Stand" : "As of"} ${esc(_scrData.data_date)}</span></p>
-    <div class="scr-layout">
+    <div class="scr-layout${lsGet("scr_panel_open", !window.matchMedia("(max-width: 700px)").matches) ? "" : " scr-layout--collapsed"}">
       <aside class="scr-side">${scrPanelHtml(de)}</aside>
       <div class="scr-results">${scrResultsHtml(de)}</div>
     </div>`;
@@ -4805,7 +4805,7 @@ let _scrTyping = null;
 function wireScr(box, de) {
   const side = box.querySelector(".scr-side");
   const det = side.querySelector(".scr-panel");
-  det.ontoggle = () => lsSet("scr_panel_open", det.open);
+  det.ontoggle = () => { lsSet("scr_panel_open", det.open); det.closest(".scr-layout")?.classList.toggle("scr-layout--collapsed", !det.open); };
   const rerenderAll = () => { scrSave(); renderScrTab(); };
   const at = (el) => [_scrGroups[+el.dataset.g], el.dataset.f !== undefined ? +el.dataset.f : null];
   side.querySelectorAll("[data-scr]").forEach((el) => {
