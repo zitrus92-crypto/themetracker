@@ -78,12 +78,13 @@ export const PRESETS = {
   deepvue: { label: "Deepvue (Standard)", groups: () => defaultGroups() },
   weinstein: {
     label: "Stage 2 früh (Weinstein)",
-    // Eigene Auslegung: Kaufzone ≤ 15 % über SMA 30W, SMA 30W frisch gedreht (≤ 13 Wochen), Mansfield RS > 0.
+    // Eigene Auslegung: Kaufzone < 15 % über SMA 30W, SMA 30W steigt merklich (> 0,5 % in 4 Wochen,
+    // sonst gilt er als flach = Stage 1/3, wie FLAT_PCT in screener_data.py), frisch gedreht (≤ 13 Wochen), Mansfield RS > 0.
     groups: () => {
       const f = (field, op, value) => ({ field, op, value, on: true, ipo: false });
       return [
         { mode: "all", filters: [f("mcap", ">", 1), f("dv20", ">", 20)] },
-        { mode: "all", filters: [f("w30", ">", 0), f("w30", "<", 15), f("w30s", ">", 0), f("w30t", "<", 14), f("mrs", ">", 0)] },
+        { mode: "all", filters: [f("w30", ">", 0), f("w30", "<", 15), f("w30s", ">", 0.5), f("w30t", "<", 14), f("mrs", ">", 0)] },
       ];
     },
   },

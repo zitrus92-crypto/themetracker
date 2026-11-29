@@ -172,6 +172,7 @@ test("Vorlage Stage 2 früh (Weinstein)", () => {
     { sym: "EARLY", mcap: 5e9, dv20: 50e6, w30: 8, w30s: 2, w30t: 6, mrs: 5, nb: 400 },
     { sym: "LATE", mcap: 5e9, dv20: 50e6, w30: 30, w30s: 4, w30t: 40, mrs: 20, nb: 400 },
     { sym: "WEAKRS", mcap: 5e9, dv20: 50e6, w30: 5, w30s: 1, w30t: 5, mrs: -3, nb: 400 },
+    { sym: "FLAT", mcap: 5e9, dv20: 50e6, w30: 5, w30s: 0.3, w30t: 2, mrs: 5, nb: 400 },   // SMA 30W praktisch flach -> Stage 1/3
     { sym: "IPO", mcap: 5e9, dv20: 50e6, w30: null, w30s: null, w30t: null, mrs: null, nb: 30 },
   ];
   assert.deepEqual(applyGroups(rows, w).map((r) => r.sym), ["EARLY"]);
