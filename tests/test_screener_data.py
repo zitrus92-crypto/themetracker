@@ -1,0 +1,94 @@
+import unittest
+
+import screener_data as sd
+
+
+def ramp(n, start=100.0, step=1.0):
+    c = [start + step * i for i in range(n)]
+    h = [x * 1.02 for x in c]
+    l = [x * 0.98 for x in c]
+    v = [1_000_000] * n
+    return c, h, l, v
+
+
+class TestMetrics(unittest.TestCase):
+    def test_full_history(self):
+        c, h, l, v = ramp(300)
+        m = sd.metrics(c, h, l, v)
+        last = c[-1]
+        self.assertEqual(m["px"], round(last, 2))
+        self.assertAlmostEqual(m["p1w"], round((last / c[-6] - 1) * 100, 2))
+        self.assertAlmostEqual(m["p12m"], round((last / c[-253] - 1) * 100, 2))
+        self.assertEqual(m["dv20"], round(sum(a * b for a, b in zip(c[-20:], v[-20:])) / 20))
+        sma200 = sum(c[-200:]) / 200
+        self.assertAlmostEqual(m["d200"], round((last / sma200 - 1) * 100, 2))
+        prev = sum(c[-220:-20]) / 200
+        self.assertAlmostEqual(m["s200"], round((sma200 / prev - 1) * 100, 2))
+        self.assertAlmostEqual(m["adr"], round((1.02 / 0.98 - 1) * 100, 2))
+        self.assertGreater(m["atr"], 0)
+        self.assertAlmostEqual(m["dh"], round((last / max(h[-252:]) - 1) * 100, 2))
+
+    def test_short_history_partial_none(self):
+        c, h, l, v = ramp(60)
+        m = sd.metrics(c, h, l, v)
+        self.assertIsNotNone(m["p1m"])
+        self.assertIsNone(m["p6m"])
+        self.assertIsNone(m["d200"])
+        self.assertIsNone(m["s200"])
+        self.assertIsNotNone(m["d50"])
+
+    def test_gap_in_window_gives_none_for_that_field(self):
+        c, h, l, v = ramp(300)
+        c[-3] = None
+        m = sd.metrics(c, h, l, v)
+        self.assertIsNone(m["dv20"])
+        self.assertIsNotNone(m["p12m"])   # nur Endpunkte zählen
+
+    def test_last_close_missing_is_none(self):
+        c, h, l, v = ramp(50)
+        c[-1] = None
+        self.assertIsNone(sd.metrics(c, h, l, v))
+
+
+class TestShares(unittest.TestCase):
+    def test_fresh_cache_is_reused(self):
+        prev = {"date": "2026-11-25", "shares": {"A": 10}}
+        calls = []
+        out = sd.fetch_shares(["A", "B"], prev, "2026-11-28", fetcher=lambda tk: calls.append(tk) or 5)
+        self.assertEqual(out, prev)
+        self.assertEqual(calls, [])
+
+    def test_stale_cache_refetches_and_keeps_old_on_failure(self):
+        prev = {"date": "2026-11-01", "shares": {"A": 10, "B": 20}}
+        def f(tk):
+            if tk == "B":
+                raise RuntimeError("boom")
+            return {"A": 11, "C": 30}.get(tk)
+        out = sd.fetch_shares(["A", "B", "C"], prev, "2026-11-28", fetcher=f)
+        self.assertEqual(out["date"], "2026-11-28")
+        self.assertEqual(out["shares"], {"A": 11, "B": 20, "C": 30})
+
+    def test_low_coverage_keeps_previous_cache(self):
+        prev = {"date": "2026-11-01", "shares": {"A": 10}}
+        out = sd.fetch_shares(["A", "B", "C", "D"], prev, "2026-11-28", fetcher=lambda tk: None)
+        self.assertEqual(out, prev)
+
+    def test_no_prev(self):
+        out = sd.fetch_shares(["A"], None, "2026-11-28", fetcher=lambda tk: 7)
+        self.assertEqual(out, {"date": "2026-11-28", "shares": {"A": 7}})
+
+
+class TestBuildOut(unittest.TestCase):
+    def test_rows_as_arrays_with_mcap_and_industry(self):
+        rows = {"A": {k: None for k in sd.FIELDS} | {"px": 10.0}}
+        out = sd.build_out(rows, {"A": 1_000}, {"A": "Gold"}, "2026-11-27", "2026-11-28")
+        self.assertEqual(out["fields"][-2:], ["mcap", "ind"])
+        row = out["rows"]["A"]
+        self.assertEqual(row[out["fields"].index("px")], 10.0)
+        self.assertEqual(row[-2], 10_000)
+        self.assertEqual(row[-1], "Gold")
+        self.assertEqual(out["data_date"], "2026-11-27")
+
+
+if __name__ == "__main__":
+    unittest.main()

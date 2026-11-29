@@ -151,7 +151,7 @@ class TestWriteOrder(unittest.TestCase):
         from unittest import mock
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            fake = ({"c": 1}, {"tickers": {}}, {"tickers": {}, "etf": None}, None)
+            fake = ({"c": 1}, {"tickers": {}}, {"tickers": {}, "etf": None}, None, None, None)
             bad_ipo = mock.MagicMock()
             bad_ipo.write_text.side_effect = OSError("disk full")
             with mock.patch.object(leaders, "build_leaders", return_value=fake),                  mock.patch.object(leaders, "DATA_DIR", d),                  mock.patch.object(leaders, "CONSTITUENTS_PATH", d / "c.json"),                  mock.patch.object(leaders, "BARS_PATH", d / "b.json"),                  mock.patch.object(leaders, "IPO_PATH", bad_ipo):
@@ -200,7 +200,7 @@ class TestGlbIntegration(unittest.TestCase):
         from unittest import mock
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
-            fake = ({"c": 1}, {"tickers": {}}, {"tickers": {}, "etf": None}, glb_out)
+            fake = ({"c": 1}, {"tickers": {}}, {"tickers": {}, "etf": None}, glb_out, None, None)
             with mock.patch.object(leaders, "build_leaders", return_value=fake),                  mock.patch.object(leaders, "DATA_DIR", d),                  mock.patch.object(leaders, "CONSTITUENTS_PATH", d / "c.json"),                  mock.patch.object(leaders, "BARS_PATH", d / "b.json"),                  mock.patch.object(leaders, "IPO_PATH", d / "i.json"),                  mock.patch.object(leaders, "GLB_PATH", glb_path(d)):
                 leaders.write_leaders({}, {})
             return d, (d / "c.json").exists(), (d / "b.json").exists(), (d / "g.json").exists()
@@ -261,7 +261,7 @@ class TestGlbFetchFlow(unittest.TestCase):
             raise RuntimeError("Yahoo throttled")
 
         with self._fake_yf(data, calls):
-            master, bars, universe, inplay, ipo, etf, glb_rows = \
+            master, bars, universe, inplay, ipo, etf, glb_rows, _scr = \
                 leaders.fetch_bars_and_universe(["AAA"], ["AAA"], leaders.LEADERS_CONFIG,
                                                 ipo_set={"AAA"}, glb_fetch=glb_fetch)
         self.assertEqual(calls[0], ("daily", ("SPY",)))
@@ -282,7 +282,7 @@ class TestGlbFetchFlow(unittest.TestCase):
         row = {"status": "near", "gl": 101.0}
         with self._fake_yf(data, calls), \
                 mock.patch.object(leaders.glb, "analyze", return_value=dict(row)) as an:
-            *_, glb_rows = leaders.fetch_bars_and_universe(
+            *_, glb_rows, _scr = leaders.fetch_bars_and_universe(
                 ["AAA"], ["AAA", "OLD", "THIN", "NOTIPO"], leaders.LEADERS_CONFIG,
                 ipo_set={"AAA", "OLD", "THIN"}, glb_fetch=lambda: monthly)
         self.assertEqual(set(glb_rows), {"AAA", "THIN"})   # OLD veraltet, NOTIPO kein Kandidat
@@ -296,12 +296,12 @@ class TestGlbFetchFlow(unittest.TestCase):
         spy = {k: [100.0, 101.0] for k in "chlov"}
         seen = {}
 
-        def fbu(keep, broad, cfg, ipo_set=None, glb_fetch=None):
+        def fbu(keep, broad, cfg, ipo_set=None, glb_fetch=None, scr_set=None):
             seen["monthly_calls_before"] = fm.call_count
             seen["glb_fetch"] = glb_fetch
             if glb_fetch is not None:
                 glb_fetch()
-            return master, {"SPY": spy}, {}, {}, {}, None, glb_rows
+            return master, {"SPY": spy}, {}, {}, {}, None, glb_rows, {}
 
         industries = {"Software": {"tickers": ["AAA", "BBB"]}}
         with mock.patch.object(leaders, "fetch_monthly", return_value={}) as fm, \
@@ -314,7 +314,7 @@ class TestGlbFetchFlow(unittest.TestCase):
         return out, seen
 
     def test_build_leaders_defers_monthly_to_fetcher(self):
-        (_, _, _, glb_out), seen = self._build({"AAA": {"status": "near"}})
+        (_, _, _, glb_out, _, _), seen = self._build({"AAA": {"status": "near"}})
         self.assertEqual(seen["monthly_calls_before"], 0)
         self.assertTrue(callable(seen["glb_fetch"]))
         self.assertEqual(seen["fm_args"].args[0], ["AAA", "BBB"])
@@ -325,8 +325,32 @@ class TestGlbFetchFlow(unittest.TestCase):
         self.assertEqual(glb_out["source"], leaders.GLB_SOURCE)
 
     def test_build_leaders_no_monthly_no_glb_out(self):
-        (_, _, _, glb_out), _ = self._build(None)
+        (_, _, _, glb_out, _, _), _ = self._build(None)
         self.assertIsNone(glb_out)
+
+
+
+class TestScreenerIntegration(unittest.TestCase):
+    def test_screener_write_failure_keeps_other_files(self):
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            bad = mock.MagicMock()
+            bad.write_text.side_effect = OSError("disk full")
+            fake = ({"c": 1}, {"tickers": {}}, {"tickers": {}, "etf": None}, None,
+                    {"rows": {}}, {"date": "2026-11-28", "shares": {}})
+            with mock.patch.object(leaders, "build_leaders", return_value=fake), \
+                    mock.patch.object(leaders, "DATA_DIR", d), \
+                    mock.patch.object(leaders, "CONSTITUENTS_PATH", d / "c.json"), \
+                    mock.patch.object(leaders, "BARS_PATH", d / "b.json"), \
+                    mock.patch.object(leaders, "IPO_PATH", d / "i.json"), \
+                    mock.patch.object(leaders, "SHARES_PATH", d / "sh.json"), \
+                    mock.patch.object(leaders, "SCREENER_PATH", bad):
+                leaders.write_leaders({}, {})
+            self.assertTrue((d / "b.json").exists())
+            self.assertTrue((d / "sh.json").exists())
 
 
 if __name__ == "__main__":

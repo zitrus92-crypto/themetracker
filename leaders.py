@@ -33,12 +33,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import glb
+import screener_data
 
 DATA_DIR = Path(__file__).parent / "docs" / "data"
 CONSTITUENTS_PATH = DATA_DIR / "theme_constituents.json"
 BARS_PATH = DATA_DIR / "leaders_bars.json"
 IPO_PATH = DATA_DIR / "ipo_bars.json"
 GLB_PATH = DATA_DIR / "glb.json"
+SCREENER_PATH = DATA_DIR / "screener.json"
+SHARES_PATH = DATA_DIR / "shares_cache.json"
 GLB_SOURCE = "https://wishingwealthblog.com/glossary/"
 
 SCHEMA_VERSION = 3   # v2: o/l/v ueber SHORT_BARS=57, rs_universe; v3: inplay_universe
@@ -274,7 +277,8 @@ def fetch_monthly(tickers: list, cfg: dict = LEADERS_CONFIG):
 
 
 def fetch_bars_and_universe(keep: list, broad: list, cfg: dict = LEADERS_CONFIG,
-                            ipo_set: set | None = None, glb_fetch=None):
+                            ipo_set: set | None = None, glb_fetch=None,
+                            scr_set: set | None = None):
     """(master_dates, bars, rs_universe, inplay_universe, ipo, etf, glb_rows).
 
     glb_fetch = Callable -> {ticker: Monatsbars} | None (fetch_monthly). Wird
@@ -354,6 +358,8 @@ def fetch_bars_and_universe(keep: list, broad: list, cfg: dict = LEADERS_CONFIG,
     ipo = {}
     etf = {}
     glb_rows = {}
+    scr_rows = {}                 # Screener "AS Rating": Kennzahlen je Aktie
+    scr_set = scr_set or set()
     ipo_set = ipo_set or set()
     etf_sym = cfg["IPO_ETF"]
     cutoff = ipo_cutoff(master, cfg)
@@ -392,6 +398,14 @@ def fetch_bars_and_universe(keep: list, broad: list, cfg: dict = LEADERS_CONFIG,
                         glb_rows[tk] = {**row, "dvol50": ip2[0], "atr14": ip2[1]}
             except Exception as e:
                 print(f"      WARNING: GLB {tk} uebersprungen ({e})")
+            # Screener: eigener try; nur Ticker mit Close am letzten Master-Tag.
+            try:
+                if tk in scr_set and a["c"] and a["c"][-1] is not None:
+                    m = screener_data.metrics(a["c"], a["h"], a["l"], a["v"])
+                    if m is not None:
+                        scr_rows[tk] = m
+            except Exception as e:
+                print(f"      WARNING: Screener {tk} uebersprungen ({e})")
 
     broad_set = set(broad)
     order = [tk for tk in dict.fromkeys(list(keep) + list(broad) + [etf_sym]) if tk != bench]
@@ -418,7 +432,7 @@ def fetch_bars_and_universe(keep: list, broad: list, cfg: dict = LEADERS_CONFIG,
                 print(f"      WARNING: retry failed for {tk}: {e}")
         print(f"      Retry: {len(bars) - before}/{len(missing)} nachgeholt.")
     return (master, bars, universe, inplay, ipo, etf.get("a"),
-            glb_rows if glb_monthly is not None else None)
+            glb_rows if glb_monthly is not None else None, scr_rows)
 
 
 def fetch_exchanges(tickers: list, known: dict, cfg: dict = LEADERS_CONFIG) -> dict:
@@ -527,8 +541,8 @@ def build_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
     ipo_set = {tk for tk in broad if tk not in excluded} if industries else set()
     # Monatsabruf erst nach SPY (siehe fetch_bars_and_universe).
     glb_fetch = (lambda: fetch_monthly(sorted(ipo_set), cfg)) if ipo_set else None
-    master, bars, universe, inplay, ipo, etf, glb_rows = fetch_bars_and_universe(
-        keep, broad, cfg, ipo_set=ipo_set, glb_fetch=glb_fetch)
+    master, bars, universe, inplay, ipo, etf, glb_rows, scr_rows = fetch_bars_and_universe(
+        keep, broad, cfg, ipo_set=ipo_set, glb_fetch=glb_fetch, scr_set=ipo_set)
     print(f"    Kursdaten: {len(bars) - 1}/{len(keep)} Konstituenten, "
           f"RS-Universum {len(universe)}/{len(broad)} mit vollstaendiger Historie, "
           f"In-Play-Universum {len(inplay)}, IPO-Neulinge {len(ipo)}.")
@@ -619,11 +633,26 @@ def build_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
             "cfg": glb.GLB_CFG,
             "rows": glb_rows,
         }
-    return const_out, bars_out, ipo_out, glb_out
+    # Screener "AS Rating": Market Cap aus dem Wochen-Cache der Aktienanzahl.
+    # Eigener try: Fehler hier kosten nur screener.json / den Cache.
+    scr_out, shares_cache = None, None
+    try:
+        if industries and scr_rows:
+            shares_cache = screener_data.fetch_shares(
+                sorted(scr_rows), _read_json(SHARES_PATH), today)
+            industry_of = {tk: name for name, row in industries.items()
+                           for tk in (row.get("tickers") or [])}
+            scr_out = screener_data.build_out(
+                scr_rows, (shares_cache or {}).get("shares") or {}, industry_of, master[-1], today)
+            print(f"    Screener: {len(scr_rows)} Aktien, Market Cap fuer "
+                  f"{sum(1 for r in scr_out['rows'].values() if r[-2])}.")
+    except Exception as e:
+        print(f"    WARNING: Screener nicht erstellt ({e})")
+    return const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache
 
 
 def write_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEADERS_CONFIG) -> dict:
-    const_out, bars_out, ipo_out, glb_out = build_leaders(themes, industries, cfg)
+    const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache = build_leaders(themes, industries, cfg)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     CONSTITUENTS_PATH.write_text(
         json.dumps(const_out, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -645,6 +674,16 @@ def write_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
             print(f"    Saved glb.json ({len(glb_out['rows'])} Zeilen)")
         except Exception as e:
             print(f"    WARNING: glb.json nicht geschrieben ({e}) — alte Datei bleibt.")
+    # Screener + Aktienanzahl-Cache zuletzt und isoliert.
+    for path, payload, label in ((SHARES_PATH, shares_cache, "shares_cache.json"),
+                                 (SCREENER_PATH, scr_out, "screener.json")):
+        if payload is None:
+            continue
+        try:
+            path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            print(f"    Saved {label}")
+        except Exception as e:
+            print(f"    WARNING: {label} nicht geschrieben ({e}) — alte Datei bleibt.")
     return bars_out
 
 
