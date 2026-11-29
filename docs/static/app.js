@@ -4472,7 +4472,7 @@ let _scrSort = null;
 const SCR_COLS = [
   ["sym", "Ticker"], ["ind", "Industry"], ["px", "Kurs"], ["mcap", "Market Cap"], ["dv20", "$-Vol 20T"],
   ["as1w", "AS 1W"], ["as1m", "AS 1M"], ["as3m", "AS 3M"], ["as6m", "AS 6M"], ["rs", "RS"],
-  ["adr", "ADR %"], ["atr", "ATR %"], ["d200", "vs SMA200"],
+  ["stage", "Stage"], ["adr", "ADR %"], ["atr", "ATR %"], ["d200", "vs SMA200"],
 ];
 
 function scrFmt(key, v) {
@@ -4483,6 +4483,10 @@ function scrFmt(key, v) {
   if (key.startsWith("as") || key === "rs") {
     const tier = v >= 90 ? "90" : v >= 80 ? "80" : v >= 70 ? "70" : v >= 50 ? "50" : "0";
     return `<span class="scr-badge scr-badge--${tier}">${v}</span>`;
+  }
+  if (key === "stage") {
+    const cls = { "2 früh": "90", "2 spät": "70", "1": "na", "3": "50", "4": "0" }[v] ?? "na";
+    return `<span class="scr-badge scr-badge--${cls}" title="Weinstein-Stage (eigene Auslegung, Wochenbasis)">${esc(v)}</span>`;
   }
   if (key === "d200") return `<span class="${v >= 0 ? "lead-pos" : "lead-neg"}">${v > 0 ? "+" : ""}${v.toFixed(1)} %</span>`;
   return `${v.toFixed(1)} %`;
@@ -4509,14 +4513,21 @@ function scrPanelHtml(de) {
         const def = F[f.field];
         return `<div class="scr-filter${f.on ? "" : " scr-filter--off"}">
           <label class="scr-check"><input type="checkbox" data-scr="on" data-g="${gi}" data-f="${fi}"${f.on ? " checked" : ""}><span></span></label>
-          <span class="scr-filter__label">${esc(def.label)}</span>
+          ${def.kind === "cmp" ? `<span class="scr-cmp">
+            <select data-scr="cmpa" data-g="${gi}" data-f="${fi}" aria-label="MA A">${_SCR.MA_OPTS.map(([k, l]) => `<option value="${k}"${k === f.a ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+            <button class="scr-op" data-scr="op" data-g="${gi}" data-f="${fi}" title="${de ? "Operator umschalten" : "Toggle operator"}">${f.op === "<" ? "&lt;" : "&gt;"}</button>
+            <select data-scr="cmpb" data-g="${gi}" data-f="${fi}" aria-label="MA B">${_SCR.MA_OPTS.map(([k, l]) => `<option value="${k}"${k === f.b ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+          </span>
+          <button class="scr-ipo-tg${f.ipo ? " on" : ""}" data-scr="ipo" data-g="${gi}" data-f="${fi}" title="${de ? `IPO-Ausnahme: junge Aktien (< ${_SCR.YOUNG_BARS} Handelstage) ohne Wert bestehen diesen Filter` : `IPO exception: young stocks (< ${_SCR.YOUNG_BARS} trading days) without a value pass this filter`}">IPO</button>
+          <button class="scr-x" data-scr="delfilter" data-g="${gi}" data-f="${fi}" title="${de ? "Filter entfernen" : "Remove filter"}">✕</button>
+        </div>` : `<span class="scr-filter__label">${esc(def.label)}</span>
           ${def.kind === "text"
             ? `<span class="scr-op scr-op--static">∋</span>`
             : `<button class="scr-op" data-scr="op" data-g="${gi}" data-f="${fi}" title="${de ? "Operator umschalten" : "Toggle operator"}">${f.op === "<" ? "&lt;" : "&gt;"}</button>`}
           <button class="scr-ipo-tg${f.ipo ? " on" : ""}" data-scr="ipo" data-g="${gi}" data-f="${fi}" title="${de ? `IPO-Ausnahme: junge Aktien (< ${_SCR.YOUNG_BARS} Handelstage) ohne Wert bestehen diesen Filter` : `IPO exception: young stocks (< ${_SCR.YOUNG_BARS} trading days) without a value pass this filter`}">IPO</button>
           <span class="scr-val"><input data-scr="val" data-g="${gi}" data-f="${fi}" value="${esc(String(f.value ?? ""))}" ${def.kind === "text" ? "" : `inputmode="decimal"`} aria-label="${esc(def.label)}">${def.unit ? `<em>${esc(def.unit)}</em>` : ""}</span>
           <button class="scr-x" data-scr="delfilter" data-g="${gi}" data-f="${fi}" title="${de ? "Filter entfernen" : "Remove filter"}">✕</button>
-        </div>`;
+        </div>`}`;
       }).join("")}
       <select class="scr-add" data-scr="addfilter" data-g="${gi}"><option value="">+ Filter</option>${fieldOpts}</select>
     </section>`).join("");
@@ -4526,9 +4537,10 @@ function scrPanelHtml(de) {
       <summary>${de ? "Filter" : "Filters"} <span class="lead-dim">· ${_scrGroups.length} ${de ? "Gruppen" : "groups"}</span></summary>
       <div class="scr-tpl">
         <select data-scr="tpl"><option value="">${de ? "Vorlage wählen…" : "Choose template…"}</option>
-          ${Object.keys(tpls).sort().map((n) => `<option value="${esc(n)}"${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+          <optgroup label="${de ? "Eingebaut" : "Built-in"}">${Object.entries(_SCR.PRESETS).map(([k, p]) => `<option value="preset:${k}"${`preset:${k}` === cur ? " selected" : ""}>${esc(p.label)}</option>`).join("")}</optgroup>
+          ${Object.keys(tpls).length ? `<optgroup label="${de ? "Eigene" : "Own"}">${Object.keys(tpls).sort().map((n) => `<option value="${esc(n)}"${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("")}</optgroup>` : ""}</select>
         <button class="scr-btn" data-scr="save" title="${de ? "Aktuelle Filter als Vorlage speichern" : "Save current filters as template"}">💾</button>
-        <button class="scr-btn" data-scr="deltpl" title="${de ? "Gewählte Vorlage löschen" : "Delete selected template"}"${cur ? "" : " disabled"}>🗑</button>
+        <button class="scr-btn" data-scr="deltpl" title="${de ? "Gewählte Vorlage löschen" : "Delete selected template"}"${cur && !cur.startsWith("preset:") ? "" : " disabled"}>🗑</button>
         <button class="scr-btn" data-scr="reset" title="${de ? "Auf Deepvue-Vorlage zurücksetzen" : "Reset to Deepvue preset"}">↺</button>
       </div>
       ${groups}
@@ -4709,16 +4721,24 @@ function wireScr(box, de) {
       el.onchange = () => {
         const k = el.value; if (!k) return;
         const def = _SCR.FIELDS[k];
-        _scrGroups[+el.dataset.g].filters.push({ field: k, op: def.kind === "text" ? "contains" : ">", value: "", on: true, ipo: false });
+        _scrGroups[+el.dataset.g].filters.push(def.kind === "cmp"
+          ? { field: k, a: "m_e10", op: ">", b: "m_e20", value: "", on: true, ipo: false }
+          : { field: k, op: def.kind === "text" ? "contains" : ">", value: "", on: true, ipo: false });
         rerenderAll();
       };
+      return;
+    }
+    if (kind === "cmpa" || kind === "cmpb") {
+      el.onchange = () => { const [g, fi] = at(el); g.filters[fi][kind === "cmpa" ? "a" : "b"] = el.value; scrSave(); scrRefreshResults(box, de); };
       return;
     }
     if (kind === "tpl") {
       el.onchange = () => {
         const tpls = scrTemplates();
         lsSet(SCR_LS.tpl, el.value);
-        if (el.value && tpls[el.value]) _scrGroups = _SCR.sanitizeGroups(tpls[el.value]);
+        const preset = el.value.startsWith("preset:") ? _SCR.PRESETS[el.value.slice(7)] : null;
+        if (preset) _scrGroups = preset.groups();
+        else if (el.value && tpls[el.value]) _scrGroups = _SCR.sanitizeGroups(tpls[el.value]);
         rerenderAll();
       };
       return;
@@ -4732,8 +4752,9 @@ function wireScr(box, de) {
       else if (kind === "addgroup") _scrGroups.push({ mode: "all", filters: [] });
       else if (kind === "reset") { _scrGroups = _SCR.defaultGroups(); lsSet(SCR_LS.tpl, ""); }
       else if (kind === "save") {
-        const name = (prompt(de ? "Name der Vorlage:" : "Template name:", lsGet(SCR_LS.tpl, "") || "") || "").trim();
-        if (!name) return;
+        const curName = lsGet(SCR_LS.tpl, "") || "";
+        const name = (prompt(de ? "Name der Vorlage:" : "Template name:", curName.startsWith("preset:") ? "" : curName) || "").trim();
+        if (!name || name.startsWith("preset:")) return;
         const tpls = scrTemplates();
         if (tpls[name] && !confirm(de ? `Vorlage „${name}“ überschreiben?` : `Overwrite template "${name}"?`)) return;
         tpls[name] = _scrGroups;
@@ -4742,7 +4763,7 @@ function wireScr(box, de) {
         showToast(de ? `Vorlage „${name}“ gespeichert` : `Template "${name}" saved`);
       } else if (kind === "deltpl") {
         const name = lsGet(SCR_LS.tpl, "");
-        if (!name) return;
+        if (!name || name.startsWith("preset:")) return;
         const tpls = scrTemplates();
         delete tpls[name];
         lsSet(SCR_LS.templates, tpls);

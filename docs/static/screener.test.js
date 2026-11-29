@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   FIELDS, defaultGroups, sanitizeGroups, percentiles, buildRows, applyGroups, sortRows, tvText,
-  DEFAULT_SORT, nextSort, sanitizeSort,
+  DEFAULT_SORT, nextSort, sanitizeSort, MA_OPTS, PRESETS,
 } from "./screener.js";
 
 const data = {
@@ -146,4 +146,35 @@ test("IPO-Ausnahme: junge Aktie ohne Wert besteht den Filter, alte mit Lücke ni
   assert.ok(g[1].filters.every((x) => x.ipo) && g[2].filters.every((x) => x.ipo));
   assert.ok(g[0].filters.every((x) => !x.ipo) && g[3].filters.every((x) => !x.ipo));
   assert.equal(FIELDS.nb.label, "Handelstage");
+});
+
+
+test("MA-Vergleich: EMA 10 > EMA 20, Kurs als Operand, fehlende Werte, IPO-Ausnahme", () => {
+  const rows = [
+    { sym: "UP", px: 10, m_e10: -1, m_e20: -3, m_s50: -6, nb: 400 },     // EMA10 über EMA20 (näher am Kurs)
+    { sym: "DN", px: 10, m_e10: 2, m_e20: 1, m_s50: 4, nb: 400 },        // Kurs unter allen, EMA10 > EMA20? 2 > 1 ja
+    { sym: "X", px: 10, m_e10: -2, m_e20: -1, m_s50: 1, nb: 400 },
+    { sym: "Y", px: 10, m_e10: null, m_e20: null, nb: 10 },
+  ];
+  const g = (a, op, b, ipo = false) => [{ mode: "all", filters: [{ field: "macmp", a, op, b, on: true, ipo }] }];
+  assert.deepEqual(applyGroups(rows, g("m_e10", ">", "m_e20")).map((r) => r.sym), ["UP", "DN"]);
+  assert.deepEqual(applyGroups(rows, g("px", ">", "m_s50")).map((r) => r.sym), ["UP"]);   // Kurs über SMA 50
+  assert.deepEqual(applyGroups(rows, g("m_e10", ">", "m_e20", true)).map((r) => r.sym), ["UP", "DN", "Y"]);
+  assert.ok(MA_OPTS.some(([k]) => k === "m_w30") && MA_OPTS[0][0] === "px");
+  // sanitize behält a/b, ersetzt Unbekanntes durch Standard
+  const sg = sanitizeGroups([{ mode: "all", filters: [{ field: "macmp", a: "m_s20", op: "<", b: "zzz" }] }]);
+  assert.deepEqual(sg[0].filters[0], { field: "macmp", a: "m_s20", op: "<", b: "m_e20", value: "", on: true, ipo: false });
+});
+
+test("Vorlage Stage 2 früh (Weinstein)", () => {
+  const w = PRESETS.weinstein.groups();
+  const rows = [
+    { sym: "EARLY", mcap: 5e9, dv20: 50e6, w30: 8, w30s: 2, w30t: 6, mrs: 5, nb: 400 },
+    { sym: "LATE", mcap: 5e9, dv20: 50e6, w30: 30, w30s: 4, w30t: 40, mrs: 20, nb: 400 },
+    { sym: "WEAKRS", mcap: 5e9, dv20: 50e6, w30: 5, w30s: 1, w30t: 5, mrs: -3, nb: 400 },
+    { sym: "IPO", mcap: 5e9, dv20: 50e6, w30: null, w30s: null, w30t: null, mrs: null, nb: 30 },
+  ];
+  assert.deepEqual(applyGroups(rows, w).map((r) => r.sym), ["EARLY"]);
+  assert.equal(PRESETS.deepvue.groups().length, 4);
+  assert.ok(FIELDS.w30 && FIELDS.mrs && FIELDS.stage.kind === "text");
 });

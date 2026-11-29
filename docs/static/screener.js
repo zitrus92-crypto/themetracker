@@ -29,6 +29,13 @@ export const FIELDS = {
   atr:   { label: "ATR % 14T",         unit: "%",     scale: 1,   kind: "num" },
   dh:    { label: "Abstand 52W-Hoch",  unit: "%",     scale: 1,   kind: "num" },
   nb:    { label: "Handelstage",       unit: "T",     scale: 1,   kind: "num" },
+  // Weinstein (Wochenschlüsse)
+  w30:   { label: "Kurs vs SMA 30W",   unit: "%",     scale: 1,   kind: "num" },
+  w30s:  { label: "Steigung SMA 30W",  unit: "%",     scale: 1,   kind: "num" },
+  w30t:  { label: "Wochen seit Drehung SMA 30W", unit: "W", scale: 1, kind: "num" },
+  mrs:   { label: "Mansfield RS",      unit: "",      scale: 1,   kind: "num" },
+  stage: { label: "Stage (Weinstein)", unit: "",      scale: 1,   kind: "text" },
+  macmp: { label: "MA-Vergleich",      unit: "",      scale: 1,   kind: "cmp" },
   ind:   { label: "Industry",          unit: "",      scale: 1,   kind: "text" },
 };
 
@@ -37,6 +44,15 @@ export const YOUNG_BARS = 252;
 const IPO_DEFAULT = new Set(["d200", "s200", "as1w", "as1m", "as3m", "as6m", "as12m"]);
 
 const AS_FROM = { as1w: "p1w", as1m: "p1m", as3m: "p3m", as6m: "p6m", as12m: "p12m" };
+
+/** Operanden des MA-Vergleichs: Datenfeld (MA relativ zum Kurs in %) -> Name. Kurs = 0. */
+export const MA_OPTS = [
+  ["px", "Kurs"], ["m_e8", "EMA 8"], ["m_e10", "EMA 10"], ["m_e20", "EMA 20"], ["m_e21", "EMA 21"], ["m_e50", "EMA 50"],
+  ["m_s10", "SMA 10"], ["m_s20", "SMA 20"], ["m_s50", "SMA 50"], ["m_s150", "SMA 150"], ["m_s200", "SMA 200"],
+  ["m_w10", "SMA 10W"], ["m_w30", "SMA 30W"], ["m_w40", "SMA 40W"],
+];
+const MA_KEYS = new Set(MA_OPTS.map(([k]) => k));
+const maVal = (row, k) => (k === "px" ? (isNum(row.px) ? 0 : null) : row[k]);
 
 /** Deepvue-Vorlage aus dem Screenshot ("Include Type: Stocks" ist durch das Universum erfüllt). */
 export function defaultGroups() {
@@ -57,12 +73,36 @@ const numOrBlank = (v) => {
   return Number.isFinite(x) ? x : "";
 };
 
+/** Eingebaute Vorlagen (nicht löschbar). */
+export const PRESETS = {
+  deepvue: { label: "Deepvue (Standard)", groups: () => defaultGroups() },
+  weinstein: {
+    label: "Stage 2 früh (Weinstein)",
+    // Eigene Auslegung: Kaufzone ≤ 15 % über SMA 30W, SMA 30W frisch gedreht (≤ 13 Wochen), Mansfield RS > 0.
+    groups: () => {
+      const f = (field, op, value) => ({ field, op, value, on: true, ipo: false });
+      return [
+        { mode: "all", filters: [f("mcap", ">", 1), f("dv20", ">", 20)] },
+        { mode: "all", filters: [f("w30", ">", 0), f("w30", "<", 15), f("w30s", ">", 0), f("w30t", "<", 14), f("mrs", ">", 0)] },
+      ];
+    },
+  },
+};
+
 /** Gespeicherten Stand prüfen; Unbekanntes fliegt raus, leer -> Vorlage. */
 export function sanitizeGroups(g) {
   if (!Array.isArray(g)) return defaultGroups();
   const out = g.filter((x) => x && Array.isArray(x.filters)).map((x) => ({
     mode: x.mode === "any" ? "any" : "all",
-    filters: x.filters.filter((f) => f && FIELDS[f.field]).map((f) => ({
+    filters: x.filters.filter((f) => f && FIELDS[f.field]).map((f) => FIELDS[f.field].kind === "cmp" ? {
+      field: f.field,
+      a: MA_KEYS.has(f.a) ? f.a : "m_e10",
+      op: f.op === "<" ? "<" : ">",
+      b: MA_KEYS.has(f.b) ? f.b : "m_e20",
+      value: "",
+      on: f.on !== false,
+      ipo: f.ipo === true,
+    } : ({
       field: f.field,
       op: FIELDS[f.field].kind === "text" ? "contains" : f.op === "<" ? "<" : ">",
       value: FIELDS[f.field].kind === "text" ? String(f.value ?? "") : numOrBlank(f.value),
@@ -104,6 +144,11 @@ export function buildRows(data, rsOf = () => null) {
 
 function passes(row, f) {
   const def = FIELDS[f.field];
+  if (def.kind === "cmp") {
+    const a = maVal(row, f.a), b = maVal(row, f.b);
+    if (!isNum(a) || !isNum(b)) return !!f.ipo && isNum(row.nb) && row.nb < YOUNG_BARS;
+    return f.op === "<" ? a < b : a > b;
+  }
   const v = row[f.field];
   if (def.kind === "text") return v != null && String(v).toLowerCase().includes(String(f.value).toLowerCase());
   if (!isNum(v)) return !!f.ipo && isNum(row.nb) && row.nb < YOUNG_BARS;
@@ -112,7 +157,8 @@ function passes(row, f) {
 }
 
 const active = (f) => f.on && FIELDS[f.field]
-  && (FIELDS[f.field].kind === "text" ? String(f.value ?? "").trim() !== "" : isNum(Number(f.value)) && String(f.value).trim() !== "");
+  && (FIELDS[f.field].kind === "cmp" ? MA_KEYS.has(f.a) && MA_KEYS.has(f.b)
+    : FIELDS[f.field].kind === "text" ? String(f.value ?? "").trim() !== "" : isNum(Number(f.value)) && String(f.value).trim() !== "");
 
 /** Zeilen, die alle Gruppen bestehen (Gruppe ohne aktive Filter = bestanden). */
 export function applyGroups(rows, groups) {

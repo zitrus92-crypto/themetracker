@@ -1136,3 +1136,11 @@ details.wp-details { margin-bottom: 18px; }
 @media (min-width: 901px) { .scr-layout { grid-template-columns: 380px minmax(0, 1fr); } }
 .scr-val input { width: 50px; }
 .scr-filter { gap: 6px; }
+/* AS Rating: MA-Vergleich + Stage-Badge */
+.scr-cmp { display: inline-flex; align-items: center; gap: 4px; flex: 1; min-width: 0; }
+.scr-cmp select {
+  flex: 1; min-width: 0; background: var(--bg2); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 2px 4px; font-size: 12px; font-weight: 600; height: 24px;
+}
+.scr-cmp select:focus { border-color: var(--accent); outline: none; }
+.scr-badge--na { background: #94a3b822; color: #cbd5e1; }
