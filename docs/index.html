@@ -25,6 +25,7 @@
     <button class="top-btn" data-top="leaders" data-i18n="topLeaders">&#127942; Leading Stocks</button>
     <button class="top-btn hidden" id="lab-btn" data-top="lab">&#128293; In Play Stocks &amp; Themes</button>
     <!-- Selten gebraucht: nur als kleines, gedimmtes Icon ganz rechts -->
+    <button class="top-btn" data-top="themeetfs">&#129530; Themen-ETFs</button>
     <button class="top-btn top-btn--minor" data-top="experimental" title="Experimental" aria-label="Experimental">&#129514;</button>
   </nav>
   <nav class="sub-nav hidden" id="industry-subnav">
@@ -299,6 +300,11 @@
       <div id="exp-container"></div>
     </section>
 
+    <!-- Themen-ETFs (static/themeEtfs.js, data/theme_etfs.json) -->
+    <section class="section-themeetfs tab-panel hidden" data-panel="themeetfs">
+      <div id="themeetf-container"></div>
+    </section>
+
     <!-- Lab (versteckt, nur via ?lab freigeschaltet): Leader in Rising/Confirmed-Themes -->
     <section class="section-lab tab-panel hidden" data-panel="lab">
       <!-- Unterreiter: Main = bisherige Ansicht, sonst Haltehorizont (static/inPlayHorizon.js) -->
@@ -310,7 +316,6 @@
         <button class="sub-btn" data-ipsub="ipo">&#128640; IPOs</button>
         <button class="sub-btn" data-ipsub="glb">&#128994; GLB</button>
         <button class="sub-btn" data-ipsub="as">&#128202; AS Rating</button>
-        <button class="sub-btn" data-ipsub="etf">&#129530; Themen-ETFs</button>
       </nav>
       <div id="lab-container"></div>
       <div id="inplay-container" class="hidden"></div>
