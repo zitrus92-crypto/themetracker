@@ -87,3 +87,12 @@ test("sanitizeGroups: leerer/ungültiger Wert bleibt leer (kein stiller > 0-Filt
   const rows = buildRows(data);
   assert.equal(applyGroups(rows, g).length, 4);
 });
+
+test("sortRows: zweistufig – bei Gleichstand entscheidet der Folgeschlüssel", () => {
+  const rows = [
+    { sym: "A", as1m: 90, as3m: 70 }, { sym: "B", as1m: 90, as3m: 95 },
+    { sym: "C", as1m: 99, as3m: 10 }, { sym: "D", as1m: null, as3m: 99 },
+  ];
+  assert.deepEqual(sortRows(rows, "as1m", "desc", [["as3m", "desc"]]).map((r) => r.sym), ["C", "B", "A", "D"]);
+  assert.deepEqual(sortRows(rows, "as1m", "asc", [["as3m", "desc"]]).map((r) => r.sym), ["B", "A", "C", "D"]);
+});

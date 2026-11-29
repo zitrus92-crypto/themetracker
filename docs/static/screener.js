@@ -113,15 +113,20 @@ export function applyGroups(rows, groups) {
     g.mode === "any" ? g.fs.some((f) => passes(r, f)) : g.fs.every((f) => passes(r, f))));
 }
 
-/** Sortierung; fehlende Werte immer ans Ende. */
-export function sortRows(rows, key, dir = "desc") {
-  const s = dir === "asc" ? 1 : -1;
-  return [...rows].sort((a, b) => {
-    const x = a[key], y = b[key];
+/** Sortierung; fehlende Werte immer ans Ende. tie = Folgeschlüssel [[key, dir], …]
+ *  für Gleichstände (z. B. AS 1M, dann AS 3M); zuletzt Ticker alphabetisch. */
+export function sortRows(rows, key, dir = "desc", tie = []) {
+  const cmp = (a, b, k, d) => {
+    const x = a[k], y = b[k];
     const nx = x == null, ny = y == null;
     if (nx || ny) return nx - ny;
-    if (typeof x === "string") return s * x.localeCompare(y);
-    return s * (x - y) || a.sym.localeCompare(b.sym);
+    const s = d === "asc" ? 1 : -1;
+    return typeof x === "string" ? s * x.localeCompare(y) : s * (x - y);
+  };
+  const keys = [[key, dir], ...tie.filter(([k]) => k !== key)];
+  return [...rows].sort((a, b) => {
+    for (const [k, d] of keys) { const c = cmp(a, b, k, d); if (c) return c; }
+    return a.sym.localeCompare(b.sym);
   });
 }
 

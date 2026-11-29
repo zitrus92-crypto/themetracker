@@ -4455,7 +4455,10 @@ let _SCR = null;               // static/screener.js (lazy)
 let _scrData = null, _scrFailed = false;
 let _scrRows = null, _scrRowsSrc = null;
 let _scrLast = [];             // gefilterte, sortierte Zeilen (Export)
-const SCR_LS = { groups: "scr_groups", templates: "scr_templates", sort: "scr_sort", tpl: "scr_tpl" };
+// sort: neuer Schlüssel (2026-11-29), damit alle mit AS 1M -> AS 3M starten.
+const SCR_LS = { groups: "scr_groups", templates: "scr_templates", sort: "scr_sort2", tpl: "scr_tpl" };
+// Folgeschlüssel bei Gleichstand: AS 1M, dann AS 3M (ohne die Primärspalte).
+const SCR_TIE = [["as1m", "desc"], ["as3m", "desc"]];
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* Storage blockiert */ } };
 let _scrGroups = null;
@@ -4544,7 +4547,8 @@ function scrResultsHtml(de) {
   for (const c of Object.values(_leadersCons?.themes || {}))
     for (const tv of c.tickers || []) if (tv.includes(":")) exch.set(tv.split(":").pop().replace(/\./g, "-").toUpperCase(), tv);
   const tvOf = (s) => exch.get(s.toUpperCase()) ?? s.replace(/-/g, ".");
-  const rows = _SCR.sortRows(_SCR.applyGroups(_scrRows, _scrGroups), _scrSort.key, _scrSort.dir);
+  const rows = _SCR.sortRows(_SCR.applyGroups(_scrRows, _scrGroups), _scrSort.key, _scrSort.dir, SCR_TIE);
+  const tieTxt = SCR_TIE.filter(([k]) => k !== _scrSort.key).map(([k]) => _SCR.FIELDS[k].label).join(", ");
   _scrLast = rows.map((r) => ({ ...r, tv: tvOf(r.sym) }));
   const head = SCR_COLS.map(([k, l]) => {
     const on = _scrSort.key === k;
@@ -4564,7 +4568,7 @@ function scrResultsHtml(de) {
           extra: `AS 3M ${r.as3m ?? "—"} · ${r.ind ? esc(r.ind) : ""}` })), v)
       : `<div class="table-scroll scr-table-wrap"><table class="lead-table scr-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   return `<div class="scr-results__head">
-      <div class="scr-count"><b>${_scrLast.length}</b> <span class="lead-dim">${de ? "Treffer von" : "matches of"} ${_scrRows.length}${scrNoCap() ? ` · ${de ? `Market Cap fehlt für ${scrNoCap()} Aktien (fallen bei Market-Cap-Filtern durch)` : `market cap missing for ${scrNoCap()} stocks (fail market-cap filters)`}` : ""}</span></div>
+      <div class="scr-count"><b>${_scrLast.length}</b> <span class="lead-dim">${de ? "Treffer von" : "matches of"} ${_scrRows.length} · ${de ? "Sortierung" : "sorted by"} ${esc(SCR_COLS.find(([k]) => k === _scrSort.key)?.[1] ?? _scrSort.key)}${tieTxt ? `, ${de ? "dann" : "then"} ${esc(tieTxt)}` : ""}${scrNoCap() ? ` · ${de ? `Market Cap fehlt für ${scrNoCap()} Aktien (fallen bei Market-Cap-Filtern durch)` : `market cap missing for ${scrNoCap()} stocks (fail market-cap filters)`}` : ""}</span></div>
       <span class="scr-viewseg" role="group" aria-label="${de ? "Ansicht" : "View"}">
         <button class="${v.charts ? "" : "on"}" data-ipv="charts" data-val="0">☰ ${de ? "Liste" : "List"}</button>
         <button class="${v.charts ? "on" : ""}" data-ipv="charts" data-val="1">▦ Charts</button>
@@ -4603,7 +4607,7 @@ async function renderScrTab() {
   if (_inPlaySub !== "as") return;
   if (_scrRowsSrc !== _scrData) { _scrRows = _SCR.buildRows(_scrData, rsOfSym); _scrRowsSrc = _scrData; }
   if (!_scrGroups) _scrGroups = _SCR.sanitizeGroups(lsGet(SCR_LS.groups, null));
-  if (!_scrSort) { const s = lsGet(SCR_LS.sort, null); _scrSort = s && _SCR.FIELDS[s.key] || s?.key === "sym" ? s : { key: "as3m", dir: "desc" }; }
+  if (!_scrSort) { const s = lsGet(SCR_LS.sort, null); _scrSort = s && _SCR.FIELDS[s.key] || s?.key === "sym" ? s : { key: "as1m", dir: "desc" }; }
 
   box.innerHTML = `<div class="heading-group"><h2>&#128202; In Play · AS Rating</h2></div>
     <p class="picks-subtitle">${de
