@@ -247,5 +247,83 @@ class TestThemeEtfOut(unittest.TestCase):
         self.assertEqual(out["data_date"], "2026-11-27")
 
 
+
+
+class TestBullSnort(unittest.TestCase):
+    def _series(self, n=60):
+        c = [20.0] * n
+        h = [20.4] * n
+        l = [19.6] * n
+        v = [1_000_000] * n
+        return c, h, l, v
+
+    def _snort(self, c, h, l, v, i, close=21.0, high=21.2, low=20.0, vol=4_000_000):
+        c[i], h[i], l[i], v[i] = close, high, low, vol
+
+    def test_day_values(self):
+        c, h, l, v = self._series()
+        self._snort(c, h, l, v, -1)
+        m = sd.metrics(c, h, l, v)
+        self.assertAlmostEqual(m["chg1d"], 5.0)
+        self.assertAlmostEqual(m["rv20"], 4.0)
+        self.assertEqual(m["dvd"], 84_000_000)
+        self.assertAlmostEqual(m["dcr"], round(100 * (21.0 - 20.0) / (21.2 - 20.0), 1))
+
+    def test_snort_today_and_history_window(self):
+        c, h, l, v = self._series(60)
+        dates = bdays(60)
+        self._snort(c, h, l, v, -1)                 # heute
+        self._snort(c, h, l, v, -15)                # vor 14 Handelstagen (im 20er-Fenster)
+        c[-14] = 21.0                               # Folgetag bleibt oben (kein neuer Snort)
+        self._snort(c, h, l, v, -30)                # außerhalb des Fensters
+        ev = sd.bull_snorts(dates, c, h, l, v)
+        self.assertEqual([e["date"] for e in ev], [dates[59], dates[45]])
+        self.assertAlmostEqual(ev[0]["rv"], round(4.0 / 1.15, 2))   # älterer Snort liegt in den 20 Vortagen
+        m = sd.metrics(c, h, l, v, dates=dates)
+        self.assertEqual(m["bs_last"], 0)
+        self.assertEqual(m["bs_n"], 2)
+
+    def test_each_rule_just_missed(self):
+        base = dict(close=21.0, high=21.2, low=20.0, vol=4_000_000)
+        cases = {
+            "RV 2.99": dict(base, vol=2_990_000),
+            "Chg 3%": dict(base, close=20.6, high=20.7, low=20.0),       # genau +3 %, nicht > 3
+            "DCR 50%": dict(base, close=20.6, high=21.2, low=20.0),      # DCR 50 % und Chg 3 %
+            "Last 5$": None,
+            "$-Vol 20M": dict(base, vol=900_000),                         # auch RV fällt, egal
+        }
+        for name, kw in cases.items():
+            c, h, l, v = self._series()
+            if kw is None:            # Kurs unter 5 $
+                c, h, l = [4.0] * 60, [4.1] * 60, [3.9] * 60
+                c[-1], h[-1], l[-1], v[-1] = 4.3, 4.35, 4.0, 4_000_000
+            else:
+                self._snort(c, h, l, v, -1, **kw)
+            self.assertEqual(sd.bull_snorts([f"d{i}" for i in range(60)], c, h, l, v), [], name)
+
+    def test_gap_in_prior_volume_skips_day(self):
+        c, h, l, v = self._series()
+        self._snort(c, h, l, v, -1)
+        v[-5] = None
+        self.assertEqual(sd.bull_snorts([f"d{i}" for i in range(60)], c, h, l, v), [])
+
+
+class TestBullSnortOut(unittest.TestCase):
+    def test_events_sorted_with_industry(self):
+        rows = {
+            "AAA": {"px": 30.0, "_bs": [{"date": "2026-11-20", "i": 5, "close": 25.0, "chg": 5.0, "rv": 4.0, "dvd": 1, "dcr": 80.0, "low": 24.0}]},
+            "BBB": {"px": 12.0, "_bs": [{"date": "2026-11-27", "i": 9, "close": 11.0, "chg": 4.0, "rv": 3.5, "dvd": 1, "dcr": 70.0, "low": 10.5},
+                                         {"date": "2026-11-20", "i": 5, "close": 9.0, "chg": 6.0, "rv": 6.0, "dvd": 1, "dcr": 90.0, "low": 8.5}]},
+            "CCC": {"px": 5.0, "_bs": []},
+        }
+        out = sd.build_bs_out(rows, {"AAA": "Gold"}, "2026-11-27", "2026-11-28")
+        self.assertEqual([(e["t"], e["date"]) for e in out["events"]],
+                         [("BBB", "2026-11-27"), ("BBB", "2026-11-20"), ("AAA", "2026-11-20")])
+        self.assertEqual(out["events"][2]["ind"], "Gold")
+        self.assertEqual(out["events"][2]["px"], 30.0)
+        self.assertNotIn("i", out["events"][0])
+        self.assertEqual(out["days"], 20)
+
+
 if __name__ == "__main__":
     unittest.main()

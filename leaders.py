@@ -44,6 +44,7 @@ GLB_PATH = DATA_DIR / "glb.json"
 SCREENER_PATH = DATA_DIR / "screener.json"
 SHARES_PATH = DATA_DIR / "shares_cache.json"
 THEME_ETF_PATH = DATA_DIR / "theme_etfs.json"
+BULL_SNORT_PATH = DATA_DIR / "bull_snorts.json"
 GLB_SOURCE = "https://wishingwealthblog.com/glossary/"
 
 SCHEMA_VERSION = 3   # v2: o/l/v ueber SHORT_BARS=57, rs_universe; v3: inplay_universe
@@ -644,7 +645,7 @@ def build_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
         }
     # Screener "AS Rating": Market Cap aus dem Wochen-Cache der Aktienanzahl.
     # Eigener try: Fehler hier kosten nur screener.json / den Cache.
-    scr_out, shares_cache = None, None
+    scr_out, shares_cache, bs_out = None, None, None
     try:
         if industries and scr_rows:
             shares_cache = screener_data.fetch_shares(
@@ -655,6 +656,8 @@ def build_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
                 scr_rows, (shares_cache or {}).get("shares") or {}, industry_of, master[-1], today)
             print(f"    Screener: {len(scr_rows)} Aktien, Market Cap fuer "
                   f"{sum(1 for r in scr_out['rows'].values() if r[-2])}.")
+            bs_out = screener_data.build_bs_out(scr_rows, industry_of, master[-1], today)
+            print(f"    Bull Snorts ({bs_out['days']} T): {len(bs_out['events'])} Ereignisse.")
     except Exception as e:
         print(f"    WARNING: Screener nicht erstellt ({e})")
     etf_out = None
@@ -663,11 +666,11 @@ def build_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
         print(f"    Themen-ETFs: {len(etf_out['rows'])} aktiv, {len(etf_out['hidden'])} ausgeblendet.")
     except Exception as e:
         print(f"    WARNING: Themen-ETFs nicht erstellt ({e})")
-    return const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache, etf_out
+    return const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache, etf_out, bs_out
 
 
 def write_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEADERS_CONFIG) -> dict:
-    const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache, etf_out = build_leaders(themes, industries, cfg)
+    const_out, bars_out, ipo_out, glb_out, scr_out, shares_cache, etf_out, bs_out = build_leaders(themes, industries, cfg)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     CONSTITUENTS_PATH.write_text(
         json.dumps(const_out, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -692,7 +695,8 @@ def write_leaders(themes: dict, industries: dict | None = None, cfg: dict = LEAD
     # Screener + Aktienanzahl-Cache zuletzt und isoliert.
     for path, payload, label in ((SHARES_PATH, shares_cache, "shares_cache.json"),
                                  (SCREENER_PATH, scr_out, "screener.json"),
-                                 (THEME_ETF_PATH, etf_out, "theme_etfs.json")):
+                                 (THEME_ETF_PATH, etf_out, "theme_etfs.json"),
+                                 (BULL_SNORT_PATH, bs_out, "bull_snorts.json")):
         if payload is None:
             continue
         try:

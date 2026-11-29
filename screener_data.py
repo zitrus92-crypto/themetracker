@@ -28,6 +28,9 @@ SCREEN_CFG = {
     "FLAT_PCT": 0.5,        # |Steigung SMA30W ueber 4 Wochen| darunter = flach (Stage 1/3)
     "EARLY_WEEKS": 13, "EARLY_MAX_PCT": 15.0,
     "PRIOR_RISE_WEEKS": 26, "PRIOR_RISE_PCT": 10.0,   # flach nach Anstieg -> Stage 3
+    # Bull Snort (Oliver Kell, Deepvue-Scan): alle Regeln am selben Tag
+    "BULL_SNORT": {"DAYS": 20, "MIN_PX": 5.0, "RV": 3.0, "RV_BARS": 20, "CHG": 3.0,
+                   "DVOL": 20e6, "DCR": 50.0},
     "EMA": [8, 10, 20, 21, 50], "SMA_D": [10, 20, 50, 150, 200], "SMA_W": [10, 30, 40],     # junge Aktien: $-Vol/ADR/ATR ueber vorhandene Bars ab 5 Tagen
     "SHARES_MAX_AGE_DAYS": 7,
     "SHARES_MIN_COVERAGE": 0.5,
@@ -40,7 +43,8 @@ MA_KEYS = ["m_e8", "m_e10", "m_e20", "m_e21", "m_e50", "m_s10", "m_s20", "m_s50"
            "m_s200", "m_w10", "m_w30", "m_w40"]
 FIELDS = ["px", "p1w", "p1m", "p3m", "p6m", "p12m", "dv20", "dv50",
           "d50", "d200", "s200", "adr", "atr", "dh", "nb",
-          "w30", "w30s", "w30t", "mrs", "stage"] + MA_KEYS
+          "w30", "w30s", "w30t", "mrs", "stage",
+          "chg1d", "rv20", "dvd", "dcr", "bs_last", "bs_n"] + MA_KEYS
 
 
 def _win(x, n, end=None):
@@ -103,6 +107,13 @@ def metrics(c, h, l, v, cfg=SCREEN_CFG, dates=None, bench=None):
         out["atr"] = None
     hh = [x for x in h[-cfg["HIGH_BARS"]:] if x is not None]
     out["dh"] = _r((last / max(hh) - 1) * 100) if hh else None
+    d = day_values(c, h, l, v, -1, cfg)
+    out["chg1d"], out["rv20"], out["dcr"] = _r(d["chg"]), _r(d["rv"]), _r(d["dcr"], 1)
+    out["dvd"] = round(d["dvd"]) if d["dvd"] is not None else None
+    ev = bull_snorts(dates, c, h, l, v, cfg=cfg)
+    out["bs_last"] = (len(c) - 1 - ev[0]["i"]) if ev else None
+    out["bs_n"] = len(ev)
+    out["_bs"] = ev          # Einzelereignisse fuer bull_snorts.json (nicht in FIELDS)
     out.update(weinstein(dates, c, bench, cfg))
     out.update(ma_values(dates, c, cfg))
     return out
@@ -195,6 +206,47 @@ def ma_values(dates, c, cfg=SCREEN_CFG):
     for n in cfg["SMA_W"]:
         out[f"m_w{n}"] = _r((sum(wc[-n:]) / n / last - 1) * 100) if len(wc) >= n else None
     return out
+
+
+def day_values(c, h, l, v, i, cfg=SCREEN_CFG):
+    """Tageswerte an Index i: % Veraenderung, RV (Volumen / Ø der RV_BARS Vortage),
+    Tages-$-Volumen, DCR in %. Fehlende Teile -> None."""
+    n = len(c)
+    i = i % n
+    bs = cfg["BULL_SNORT"]
+    out = {"chg": None, "rv": None, "dvd": None, "dcr": None}
+    if c[i] is None:
+        return out
+    if i > 0 and c[i - 1]:
+        out["chg"] = (c[i] / c[i - 1] - 1) * 100
+    k = bs["RV_BARS"]
+    prior = v[i - k:i] if i >= k else None
+    if v[i] is not None and prior and all(x is not None for x in prior) and sum(prior) > 0:
+        out["rv"] = v[i] / (sum(prior) / k)
+    if v[i] is not None:
+        out["dvd"] = c[i] * v[i]
+    if h[i] is not None and l[i] is not None and h[i] > l[i]:
+        out["dcr"] = (c[i] - l[i]) / (h[i] - l[i]) * 100
+    return out
+
+
+def bull_snorts(dates, c, h, l, v, days=None, cfg=SCREEN_CFG):
+    """Bull Snorts der letzten `days` Handelstage, neueste zuerst."""
+    bs = cfg["BULL_SNORT"]
+    days = days or bs["DAYS"]
+    n = len(c)
+    ev = []
+    for i in range(max(0, n - days), n):
+        d = day_values(c, h, l, v, i, cfg)
+        if None in d.values() or c[i] is None:
+            continue
+        q = {k: round(x, 4) for k, x in d.items()}      # Gleitkomma: 3,0000000001 % ist nicht > 3 %
+        if (c[i] > bs["MIN_PX"] and q["rv"] > bs["RV"] and q["chg"] > bs["CHG"]
+                and q["dvd"] > bs["DVOL"] and q["dcr"] > bs["DCR"]):
+            ev.append({"date": dates[i] if dates else i, "i": i, "close": _r(c[i]), "chg": _r(d["chg"]),
+                       "rv": _r(d["rv"]), "dvd": round(d["dvd"]), "dcr": _r(d["dcr"], 1),
+                       "low": _r(l[i])})
+    return ev[::-1]
 
 
 def _yf_shares(tk):
@@ -291,3 +343,15 @@ def build_etf_out(rows, universe, data_date, today, min_dvol=ETF_MIN_DVOL):
             out_rows[t] = [m.get(f) for f in FIELDS] + [e["name"], e["theme"], e["priority"]]
     return {"schema_version": 1, "date": today, "data_date": data_date,
             "fields": fields, "rows": out_rows, "hidden": hidden}
+
+
+def build_bs_out(rows, industry_of, data_date, today, cfg=SCREEN_CFG):
+    """Bull-Snort-Ereignisse aller Aktien: neuestes Datum zuerst, je Tag nach RV."""
+    events = []
+    for t, m in rows.items():
+        for e in m.get("_bs") or []:
+            events.append({"t": t, **{k: x for k, x in e.items() if k != "i"},
+                           "px": m.get("px"), "ind": industry_of.get(t)})
+    events.sort(key=lambda e: (e["date"], e["rv"] or 0), reverse=True)
+    return {"schema_version": 1, "date": today, "data_date": data_date,
+            "days": cfg["BULL_SNORT"]["DAYS"], "cfg": cfg["BULL_SNORT"], "events": events}
