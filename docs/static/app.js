@@ -4562,6 +4562,7 @@ function scrPanelHtml(de) {
     </details>`;
 }
 
+let _scrHeatSrc = null;          // Industries-Stand, aus dem hz_* berechnet wurde
 let _scrNoCap = null, _scrNoCapSrc = null;
 function scrNoCap() {
   if (_scrNoCapSrc !== _scrRows) { _scrNoCap = _scrRows.filter((r) => r.mcap == null).length; _scrNoCapSrc = _scrRows; }
@@ -4654,7 +4655,8 @@ async function renderScrTab() {
   }
   await ensureLeadersData();
   if (_inPlaySub !== "as") return;
-  if (_scrRowsSrc !== _scrData) { _scrRows = _SCR.buildRows(_scrData, rsOfSym); _scrRowsSrc = _scrData; }
+  if (_scrRowsSrc !== _scrData) { _scrRows = _SCR.buildRows(_scrData, rsOfSym); _scrRowsSrc = _scrData; _scrHeatSrc = null; }
+  if (_scrHeatSrc !== _lastIndustries && _lastIndustries) { _SCR.applyHeat(_scrRows, _SCR.industryHeat(_lastIndustries)); _scrHeatSrc = _lastIndustries; }
   if (!_scrGroups) _scrGroups = _SCR.sanitizeGroups(lsGet(SCR_LS.groups, null));
   if (!_scrSort) _scrSort = _SCR.sanitizeSort(lsGet(SCR_LS.sort, null));
   const mode = lsGet("scr_mode", "screener") === "bs" ? "bs" : "screener";
@@ -4834,7 +4836,7 @@ function wireScr(box, de) {
           ? { field: k, a: "m_e21", unit: "adr", op: "<", value: 1, on: true, ipo: false }
           : def.kind === "cmp"
           ? { field: k, a: "m_e10", op: ">", b: "m_e20", value: "", on: true, ipo: false }
-          : { field: k, op: def.kind === "text" ? "contains" : ">", value: "", on: true, ipo: false });
+          : { field: k, op: def.kind === "text" ? "contains" : ">", value: def.def ?? "", on: true, ipo: false });
         rerenderAll();
       };
       return;

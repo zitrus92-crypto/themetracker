@@ -49,6 +49,10 @@ export const FIELDS = {
   lsr:   { label: "Unterer Schatten / Körper", unit: "×", scale: 1, kind: "num" },
   gdr:   { label: "Gap Down Reversal (1 = ja)", unit: "", scale: 1, kind: "num" },
   near:  { label: "Nähe zu MA",        unit: "",      scale: 1,   kind: "near" },
+  // Heiße Industry (wie In Play Day/Swing/Position): schwächeres Perzentil der beiden Fenster
+  hz_day:   { label: "Industry heiß 1T ∩ 1W · Day",      unit: "Pzt", scale: 1, kind: "num", def: 75 },
+  hz_swing: { label: "Industry heiß 1W ∩ 1M · Swing",    unit: "Pzt", scale: 1, kind: "num", def: 75 },
+  hz_pos:   { label: "Industry heiß 1M ∩ 3M · Position", unit: "Pzt", scale: 1, kind: "num", def: 75 },
   ind:   { label: "Industry",          unit: "",      scale: 1,   kind: "text" },
 };
 
@@ -88,6 +92,36 @@ const numOrBlank = (v) => {
   return Number.isFinite(x) ? x : "";
 };
 
+/** Zeitfenster-Paare der Horizont-Felder (wie static/inPlayHorizon.js HORIZONS). */
+export const HZ_TFS = { hz_day: ["1D", "1W"], hz_swing: ["1W", "1M"], hz_pos: ["1M", "3M"] };
+
+/** Industries {name: {perfs}} -> {hzKey: Map name -> Perzentil}. Perzentil je Fenster
+ *  wie inPlayHorizon.rankAndPct (100·(n − Rang)/n), je Paar das schwächere (Minimum). */
+export function industryHeat(industries) {
+  const list = Object.entries(industries || {}).map(([name, r]) => ({ name, perfs: r?.perfs || {} }));
+  const pctOf = (tf) => {
+    const valid = list.filter((g) => isNum(g.perfs[tf]));
+    const n = valid.length, out = new Map();
+    for (const g of valid) out.set(g.name, (100 * (n - (1 + valid.filter((o) => o.perfs[tf] > g.perfs[tf]).length))) / n);
+    return out;
+  };
+  const cache = {};
+  const get = (tf) => (cache[tf] ??= pctOf(tf));
+  const res = {};
+  for (const [k, [a, b]] of Object.entries(HZ_TFS)) {
+    const m = new Map();
+    for (const [name, pa] of get(a)) { const pb = get(b).get(name); if (isNum(pb)) m.set(name, Math.round(Math.min(pa, pb) * 10) / 10); }
+    res[k] = m;
+  }
+  return res;
+}
+
+/** Horizont-Felder an die Zeilen hängen (Industry ohne Daten -> null). */
+export function applyHeat(rows, heat) {
+  for (const r of rows) for (const k of Object.keys(HZ_TFS)) r[k] = heat?.[k]?.get(r.ind) ?? null;
+  return rows;
+}
+
 /** Eingebaute Vorlagen (nicht löschbar). */
 export const PRESETS = {
   deepvue: { label: "Standard", groups: () => defaultGroups() },
@@ -107,6 +141,20 @@ export const PRESETS = {
         { mode: "any", filters: [f("ins", ">", 0, false, false), f("lsr", ">", 2, false, false), f("gdr", ">", 0, false, false)] },
       ];
     },
+  },
+  leaders136: {
+    label: "1/3/6 M. Leader",
+    groups: () => [
+      { mode: "all", filters: [
+        { field: "adr", op: ">", value: 5, on: true, ipo: false },
+        { field: "dv20", op: ">", value: 20, on: true, ipo: false },
+      ] },
+      { mode: "any", filters: [
+        { field: "as1m", op: ">", value: 95, on: true, ipo: true },
+        { field: "as3m", op: ">", value: 95, on: true, ipo: true },
+        { field: "as6m", op: ">", value: 95, on: true, ipo: true },
+      ] },
+    ],
   },
   weinstein: {
     label: "Stage 2 früh (Weinstein)",

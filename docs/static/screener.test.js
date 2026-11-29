@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   FIELDS, defaultGroups, sanitizeGroups, percentiles, buildRows, applyGroups, sortRows, tvText,
-  DEFAULT_SORT, nextSort, sanitizeSort, MA_OPTS, PRESETS,
+  DEFAULT_SORT, nextSort, sanitizeSort, MA_OPTS, PRESETS, industryHeat, applyHeat,
 } from "./screener.js";
 
 const data = {
@@ -208,7 +208,7 @@ test("Vorlage Bull Snort (Oliver Kell)", () => {
   assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK"]);
   assert.equal(PRESETS.kell.label, "Bull Snort (Oliver Kell)");
   assert.ok(FIELDS.bs_last && FIELDS.bs_n && FIELDS.dvd.scale === 1e6);
-  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "corsellis", "weinstein", "liquid", "kell"]);
+  assert.deepEqual(Object.keys(PRESETS), ["deepvue", "corsellis", "leaders136", "weinstein", "liquid", "kell"]);
 });
 
 test("Vorlage Leader an Key-MA (Corsellis): $-Vol, ADR, RS, EMA-Trend, 1× ADR um EMA 10/21/50", () => {
@@ -242,4 +242,31 @@ test("Nähe zu MA: Einheit ADR-Vielfaches oder %, Betrag beidseitig, sanitize", 
   assert.equal(applyGroups([{ ...row, adr: null }], grp({ unit: "adr", value: 1 })).length, 0);
   const s = sanitizeGroups([{ mode: "all", filters: [{ field: "near", a: "bogus", unit: "x", value: "1,5" }] }]);
   assert.deepEqual(s[0].filters[0], { field: "near", a: "m_e21", unit: "adr", op: "<", value: 1.5, on: true, ipo: false });
+});
+
+test("Vorlage 1/3/6 M. Leader: ADR > 5, $-Vol > 20 Mio, AS 1M/3M/6M > 95", () => {
+  const g = PRESETS.leaders136.groups();
+  const ok = { adr: 6, dv20: 30e6, as1m: 50, as3m: 96, as6m: 50, nb: 400 };
+  const rows = [
+    { sym: "OK", ...ok }, { sym: "M1", ...ok, as3m: 50, as1m: 99 },
+    { sym: "ADR", ...ok, adr: 5 }, { sym: "DV", ...ok, dv20: 20e6 }, { sym: "AS", ...ok, as3m: 95 },
+  ];
+  assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["OK", "M1"]);
+});
+
+test("Industry-Hitze: schwächeres Perzentil beider Fenster, Default 75", () => {
+  const ind = {
+    A: { perfs: { "1D": 4, "1W": 4, "1M": 1, "3M": 4 } },
+    B: { perfs: { "1D": 3, "1W": 3, "1M": 4, "3M": 3 } },
+    C: { perfs: { "1D": 2, "1W": 2, "1M": 3, "3M": 2 } },
+    D: { perfs: { "1D": 1, "1W": 1, "1M": 2, "3M": null } },
+  };
+  const h = industryHeat(ind);
+  assert.equal(h.hz_day.get("A"), 75);     // Rang 1 von 4 in beiden
+  assert.equal(h.hz_swing.get("A"), 0);    // 1M Rang 4 -> 0
+  assert.equal(h.hz_pos.get("D"), undefined);
+  const rows = applyHeat([{ sym: "X", ind: "A", nb: 400 }, { sym: "Y", ind: "Zzz", nb: 400 }], h);
+  assert.equal(rows[0].hz_day, 75);
+  assert.equal(rows[1].hz_day, null);
+  assert.equal(FIELDS.hz_day.def, 75);
 });

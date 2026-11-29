@@ -1153,3 +1153,8 @@ details.wp-details { margin-bottom: 18px; }
 /* AS Rating: Modus-Umschalter Screener | Bull-Snort-Historie */
 .scr-headrow { justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .scr-modeseg { margin-left: auto; }
+
+/* Eingeklappte Filter: Seitenspalte nur so breit wie "Filter ▸", Ergebnisse nutzen den Rest. */
+@media (min-width: 701px) {
+  .scr-layout:has(> .scr-side .scr-panel:not([open])) { grid-template-columns: max-content minmax(0, 1fr); }
+}
