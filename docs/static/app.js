@@ -4244,7 +4244,7 @@ async function renderLabTab() {
 // (optional Themes) per Perzentil-Schnittmenge zweier Zeitfenster und darin
 // die liquiden, volatilen Aktien. Logik: static/inPlayHorizon.js.
 // Spec: docs/superpowers/specs/2026-11-28-in-play-submenus-design.md
-const IP_SUBS = ["main", "day", "swing", "position", "ipo", "glb", "as"];
+const IP_SUBS = ["main", "day", "swing", "position", "ipo", "glb", "as", "etf"];
 let _IP = null;                 // static/inPlayHorizon.js (lazy)
 let _ipLast = null;             // {sub, groups} der letzten Anzeige, fuer den Export
 let _inPlaySub = IP_SUBS.includes(prefGet("ipSub")) ? prefGet("ipSub") : "main";
@@ -4261,6 +4261,7 @@ function renderInPlay() {
   if (main) return renderLabTab();
   if (_inPlaySub === "glb") return renderGlbTab();
   if (_inPlaySub === "as") return renderScrTab();
+  if (_inPlaySub === "etf") return renderEtfThemeTab();
   return _inPlaySub === "ipo" ? renderIpoTab() : renderInPlayHorizon(_inPlaySub);
 }
 document.querySelectorAll("#lab-subnav [data-ipsub]").forEach(b => b.onclick = () => {
@@ -4799,6 +4800,120 @@ function scrExport(btn, mode) {
   showToast(de ? `Watchlist mit ${n} Tickern gespeichert` : `Watchlist with ${n} tickers saved`);
 }
 
+// -- In-Play-Unterreiter "Themen-ETFs" ----------------------------------------
+// Wie stehen die Themen, welche ETF handeln? Logik: static/themeEtfs.js,
+// Daten: data/theme_etfs.json (kuratierte Liste etf_universe.py, tote/illiquide
+// ETFs blenden sich automatisch aus).
+let _TETF = null, _tetfData = null, _tetfFailed = false, _tetfLast = [];
+
+async function renderEtfThemeTab() {
+  const box = document.getElementById("inplay-container");
+  if (!box) return;
+  const de = ipDe();
+  if (!_tetfData) box.innerHTML = `<p class="loading">${t("loading")}</p>`;
+  try {
+    if (!_TETF) _TETF = await import("./themeEtfs.js?v=" + Date.now());
+    if (!_IP) _IP = await import("./inPlayHorizon.js?v=" + Date.now());   // rsTier
+    if (!_tetfData && !_tetfFailed) {
+      const r = await fetch("data/theme_etfs.json?t=" + Date.now());
+      if (r.ok) _tetfData = await r.json(); else _tetfFailed = true;
+    }
+  } catch (e) {
+    console.error("Themen-ETF-Reiter konnte nicht geladen werden:", e);
+    _tetfFailed = true;
+  }
+  if (_inPlaySub !== "etf") return;
+  if (!_tetfData) {
+    box.innerHTML = `<p class="ip-hint">${de ? "Themen-ETF-Daten folgen mit dem nächsten Post-Close-Lauf." : "Theme ETF data arrives with the next post-close run."}</p>`;
+    return;
+  }
+  await ensureLeadersData();   // RS-Rahmen (falls ETF im RS-Universum) + gemeinsame Ansicht
+  if (_inPlaySub !== "etf") return;
+
+  const get = (n) => prefGet(`ip_etf_${n}`);
+  const num = (v, d) => { const x = Number(String(v ?? "").trim().replace(",", ".")); return v !== null && v !== "" && Number.isFinite(x) && x >= 0 ? x : d; };
+  const tf = _TETF.TF_KEYS[get("tf")] ? get("tf") : "1M";
+  const s = { tf, minDvolM: num(get("dvol"), 5), prio1: get("prio1") === "1", stage2: get("stage2") === "1" };
+  const view = _TETF.buildEtfView(_tetfData, s);
+  _tetfLast = view.themes;
+  const v = ipView();
+  const nEtf = view.themes.reduce((a, th) => a + th.etfs.length, 0);
+  const pf = (x) => (x == null ? `<span class="lead-dim">—</span>` : `<span class="${x >= 0 ? "lead-pos" : "lead-neg"}">${x > 0 ? "+" : ""}${x.toFixed(1)} %</span>`);
+  const head = ["ETF", "Name", "1W", "1M", "3M", "6M", `AS ${tf}`, "Stage", de ? "vs 52W-Hoch" : "vs 52W high", "ATR %", "$-Vol"]
+    .map((h, i) => `<th${i < 2 ? ' class="scr-th--l"' : ""}>${h}</th>`).join("");
+  const rowHtml = (e) => {
+    const rs = ipRsAttrs(e.sym, v);
+    return `<tr>
+      <td class="scr-td--l"><a class="lead-name${rs.cls}" href="${finvizQuoteUrl(e.sym)}" target="_blank" rel="noopener" title="${esc(rs.title)}">${esc(e.sym)}</a>${e.prio === 1 ? ` <span class="tetf-prio" title="${de ? "Kern-ETF (Prio 1)" : "Core ETF (priority 1)"}">★</span>` : ""}</td>
+      <td class="scr-td--l tetf-name" title="${esc(e.name)}">${esc(e.name)}</td>
+      <td>${pf(e.p1w)}</td><td>${pf(e.p1m)}</td><td>${pf(e.p3m)}</td><td>${pf(e.p6m)}</td>
+      <td>${scrFmt("as1m", e.as)}</td><td>${e.stage ? scrFmt("stage", e.stage) : `<span class="lead-dim">—</span>`}</td>
+      <td>${pf(e.dh)}</td><td>${e.atr == null ? "—" : `${e.atr.toFixed(1)} %`}</td><td>${leadDvol(e.dv20)}</td></tr>`;
+  };
+  const cards = view.themes.map((th, i) => `<div class="lead-card ip-card tetf-card">
+      <div class="lead-card__head">
+        <span class="lead-rank">#${i + 1}</span>
+        <span class="lead-name">${esc(th.name)}</span>
+        <span class="lead-tag">Median ${tf} ${pf(th.median)}</span>
+        <span class="lead-rank">${th.etfs.length} ETF${th.etfs.length === 1 ? "" : "s"}</span>
+      </div>
+      ${v.charts
+        ? ipChartsHtml(th.etfs.map((e) => ({ sym: e.sym, tv: e.sym, extra: `${tf} ${e.perf == null ? "—" : `${e.perf > 0 ? "+" : ""}${e.perf.toFixed(1)} %`} · ${esc(e.name)}` })), v)
+        : `<div class="table-scroll"><table class="lead-table scr-table tetf-table"><thead><tr>${head}</tr></thead><tbody>${th.etfs.map(rowHtml).join("")}</tbody></table></div>`}
+    </div>`).join("");
+  const hidden = view.hidden.length
+    ? `<p class="lead-dim tetf-hidden">${de ? "Automatisch ausgeblendet" : "Hidden automatically"}: ${view.hidden.map((h) => `${esc(h.t)} (${esc(h.reason === "kein Kurs" ? (de ? "kein Kurs" : "no price") : (de ? "illiquide" : "illiquid"))})`).join(" · ")}</p>` : "";
+  const tfBtns = Object.keys(_TETF.TF_KEYS).map((k) => `<button class="xaxis-btn${k === tf ? " active" : ""}" data-etftf="${k}">${k}</button>`).join("");
+
+  box.innerHTML = `<div class="heading-group"><h2>&#129530; In Play · ${de ? "Themen-ETFs" : "Theme ETFs"}</h2></div>
+    <p class="picks-subtitle">${de
+      ? `Kuratierte Themen-ETFs, nach Thema gruppiert. Themen sortiert nach dem Median ihrer ETFs im gewählten Zeitraum, darin die ETFs nach Performance. <b>AS</b> = Perzentil (1–100) nur unter den ${view.total} Themen-ETFs. ★ = Kern-ETF.`
+      : `Curated theme ETFs grouped by theme. Themes sorted by the median of their ETFs over the chosen period, ETFs by performance. <b>AS</b> = percentile (1–100) among the ${view.total} theme ETFs only. ★ = core ETF.`}
+      <span class="lead-dim">${de ? "Stand" : "As of"} ${esc(_tetfData.data_date)}</span></p>
+    <div class="lead-bar">
+      <span class="lead-group"><span class="xaxis-toggle-label">${de ? "Zeitraum" : "Period"}</span>${tfBtns}</span>
+      <span class="lead-group"><span class="xaxis-toggle-label">$-Vol ≥</span><input class="lead-select ip-input" data-etfv="dvol" inputmode="decimal" value="${s.minDvolM}"> ${de ? "Mio" : "M"}</span>
+      <label class="lead-group"><input type="checkbox" data-etfchk="prio1"${s.prio1 ? " checked" : ""}> ${de ? "nur Kern-ETFs ★" : "core ETFs only ★"}</label>
+      <label class="lead-group"><input type="checkbox" data-etfchk="stage2"${s.stage2 ? " checked" : ""}> ${de ? "nur Stage 2" : "Stage 2 only"}</label>
+      <span class="lead-group lead-actions">
+        <button class="top20-btn etf-txt-btn" title="${de ? "TradingView: Watchlist → Liste importieren. Je Thema eine ###Sektion." : "TradingView: watchlist → import list. One ###section per theme."}">⬇ .txt</button>
+        <button class="top20-btn etf-copy-btn">⧉ ${de ? "Kopieren" : "Copy"}</button>
+      </span>
+    </div>
+    ${ipViewBarHtml(v, de)}
+    <p class="picks-subtitle lead-meta">${nEtf} ETFs ${de ? "in" : "in"} ${view.themes.length} ${de ? "Themen" : "themes"}</p>
+    ${view.themes.length ? cards : `<p class="ip-hint">${de ? "Keine ETFs – Filter lockern." : "No ETFs – loosen the filters."}</p>`}
+    ${hidden}`;
+
+  box.querySelectorAll("[data-etftf]").forEach((b) => b.onclick = () => { prefSet("ip_etf_tf", b.dataset.etftf); renderEtfThemeTab(); });
+  box.querySelectorAll("[data-etfv]").forEach((el) => el.onchange = () => { prefSet(`ip_etf_${el.dataset.etfv}`, el.value.trim()); renderEtfThemeTab(); });
+  box.querySelectorAll("[data-etfchk]").forEach((el) => el.onchange = () => { prefSet(`ip_etf_${el.dataset.etfchk}`, el.checked ? "1" : "0"); renderEtfThemeTab(); });
+  wireIpView(box, renderEtfThemeTab);
+  const txtBtn = box.querySelector(".etf-txt-btn"), copyBtn = box.querySelector(".etf-copy-btn");
+  txtBtn.onclick = () => etfThemeExport(txtBtn, "txt");
+  copyBtn.onclick = () => etfThemeExport(copyBtn, "copy");
+}
+
+function etfThemeExport(btn, mode) {
+  const de = ipDe();
+  const txt = _TETF.etfTvText(_tetfLast);
+  if (!txt) { showToast(de ? "Keine ETFs zum Exportieren" : "No ETFs to export"); return; }
+  const clip = _TETF.etfClipboard(_tetfLast);
+  const n = clip.split(",").length;
+  if (mode === "copy") {
+    navigator.clipboard.writeText(clip).then(() => { flashDone(btn); showToast(de ? `${n} ETFs kopiert!` : `${n} ETFs copied!`); });
+    return;
+  }
+  const blob = new Blob([txt], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `inplay_theme_etfs_${_tetfData.data_date}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  showToast(de ? `Watchlist mit ${n} ETFs gespeichert` : `Watchlist with ${n} ETFs saved`);
+}
+
 // -- In-Play-Unterreiter "IPOs" ----------------------------------------------
 // Neulinge (<= 365 Tage) mit Pivot A/B, Basis-Status und Ampel
 // "IPO-Risikoappetit". Logik: static/ipoMetrics.js, Daten: data/ipo_bars.json.
@@ -4813,6 +4928,7 @@ function renderInPlaySub() {
   if (_inPlaySub === "ipo") return _IPOM ? renderIpoTab() : undefined;
   if (_inPlaySub === "glb") return _glbData || _glbFailed ? renderGlbTab() : undefined;
   if (_inPlaySub === "as") return _scrData || _scrFailed ? renderScrTab() : undefined;
+  if (_inPlaySub === "etf") return _tetfData || _tetfFailed ? renderEtfThemeTab() : undefined;
   if (_inPlaySub !== "main" && _IP) return renderInPlayHorizon(_inPlaySub);
 }
 
@@ -5265,8 +5381,9 @@ async function loadData() {
       // In-Play-Zeitreiter zeichnet in einen eigenen Container nach.
       _glbData = null; _glbFailed = false;
       _scrData = null; _scrFailed = false;
+      _tetfData = null; _tetfFailed = false;
       _ipoData = null; _ipoFailed = false;   // IPO-Datei beim naechsten Zeichnen frisch holen
-      if (_inPlaySub !== "main" && !document.querySelector('[data-panel="lab"]')?.classList.contains("hidden")) (_inPlaySub === "glb" ? renderGlbTab() : _inPlaySub === "as" ? renderScrTab() : renderInPlaySub());
+      if (_inPlaySub !== "main" && !document.querySelector('[data-panel="lab"]')?.classList.contains("hidden")) (_inPlaySub === "glb" ? renderGlbTab() : _inPlaySub === "as" ? renderScrTab() : _inPlaySub === "etf" ? renderEtfThemeTab() : renderInPlaySub());
     } else {
       document.getElementById("etf-loading").classList.add("hidden");
       document.getElementById("etf-error").textContent = t("etfNoData");

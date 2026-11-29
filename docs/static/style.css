@@ -1144,3 +1144,9 @@ details.wp-details { margin-bottom: 18px; }
 }
 .scr-cmp select:focus { border-color: var(--accent); outline: none; }
 .scr-badge--na { background: #94a3b822; color: #cbd5e1; }
+/* In Play · Themen-ETFs */
+.tetf-card .lead-tag { font-weight: 600; }
+.tetf-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
+.tetf-prio { color: #fbbf24; font-size: 11px; }
+.tetf-hidden { margin-top: 10px; font-size: 12px; }
+.tetf-table { width: 100%; }
