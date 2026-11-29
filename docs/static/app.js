@@ -4244,7 +4244,7 @@ async function renderLabTab() {
 // (optional Themes) per Perzentil-Schnittmenge zweier Zeitfenster und darin
 // die liquiden, volatilen Aktien. Logik: static/inPlayHorizon.js.
 // Spec: docs/superpowers/specs/2026-11-28-in-play-submenus-design.md
-const IP_SUBS = ["main", "day", "swing", "position", "ipo", "glb"];
+const IP_SUBS = ["main", "day", "swing", "position", "ipo", "glb", "as"];
 let _IP = null;                 // static/inPlayHorizon.js (lazy)
 let _ipLast = null;             // {sub, groups} der letzten Anzeige, fuer den Export
 let _inPlaySub = IP_SUBS.includes(prefGet("ipSub")) ? prefGet("ipSub") : "main";
@@ -4258,6 +4258,7 @@ function renderInPlay() {
   document.getElementById("inplay-container")?.classList.toggle("hidden", main);
   if (main) return renderLabTab();
   if (_inPlaySub === "glb") return renderGlbTab();
+  if (_inPlaySub === "as") return renderScrTab();
   return _inPlaySub === "ipo" ? renderIpoTab() : renderInPlayHorizon(_inPlaySub);
 }
 document.querySelectorAll("#lab-subnav [data-ipsub]").forEach(b => b.onclick = () => {
@@ -4443,6 +4444,273 @@ async function renderInPlayHorizon(sub) {
   copyBtn.onclick = () => inPlayExport(copyBtn, "copy");
 }
 
+// -- In-Play-Unterreiter "AS Rating" (Screener im Deepvue-Stil) ---------------
+// Filtergruppen ALL/ANY, Gruppen mit Und verknüpft. Logik: static/screener.js,
+// Daten: data/screener.json (screener_data.py). Filter + Vorlagen in localStorage.
+let _SCR = null;               // static/screener.js (lazy)
+let _scrData = null, _scrFailed = false;
+let _scrRows = null, _scrRowsSrc = null;
+let _scrLast = [];             // gefilterte, sortierte Zeilen (Export)
+const SCR_LS = { groups: "scr_groups", templates: "scr_templates", sort: "scr_sort", tpl: "scr_tpl" };
+const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* Storage blockiert */ } };
+let _scrGroups = null;
+let _scrSort = null;
+
+const SCR_COLS = [
+  ["sym", "Ticker"], ["ind", "Industry"], ["px", "Kurs"], ["mcap", "Market Cap"], ["dv20", "$-Vol 20T"],
+  ["as1w", "AS 1W"], ["as1m", "AS 1M"], ["as3m", "AS 3M"], ["as6m", "AS 6M"], ["rs", "RS"],
+  ["adr", "ADR %"], ["atr", "ATR %"], ["d200", "vs SMA200"],
+];
+
+function scrFmt(key, v) {
+  if (v === null || v === undefined) return `<span class="lead-dim">—</span>`;
+  if (key === "mcap") return v >= 1e12 ? `${(v / 1e12).toFixed(2)} Bio` : v >= 1e9 ? `${(v / 1e9).toFixed(1)} Mrd` : `${Math.round(v / 1e6)} Mio`;
+  if (key === "dv20" || key === "dv50") return leadDvol(v);
+  if (key === "px") return v >= 100 ? v.toFixed(1) : v.toFixed(2);
+  if (key.startsWith("as") || key === "rs") {
+    const tier = v >= 90 ? "90" : v >= 80 ? "80" : v >= 70 ? "70" : v >= 50 ? "50" : "0";
+    return `<span class="scr-badge scr-badge--${tier}">${v}</span>`;
+  }
+  if (key === "d200") return `<span class="${v >= 0 ? "lead-pos" : "lead-neg"}">${v > 0 ? "+" : ""}${v.toFixed(1)} %</span>`;
+  return `${v.toFixed(1)} %`;
+}
+
+function scrPanelHtml(de) {
+  const F = _SCR.FIELDS;
+  const tpls = lsGet(SCR_LS.templates, {});
+  const cur = lsGet(SCR_LS.tpl, "");
+  const fieldOpts = Object.entries(F).map(([k, f]) => `<option value="${k}">${esc(f.label)}</option>`).join("");
+  const groups = _scrGroups.map((g, gi) => `
+    ${gi ? `<div class="scr-and"><span>${de ? "UND" : "AND"}</span></div>` : ""}
+    <section class="scr-group" data-g="${gi}">
+      <header class="scr-group__head">
+        <span class="scr-grip" aria-hidden="true">⠿</span>
+        <span class="scr-group__title">${de ? "Gruppe" : "Group"} ${gi + 1}</span>
+        <span class="scr-pill" role="group">
+          <button class="${g.mode === "all" ? "on" : ""}" data-scr="mode" data-g="${gi}" data-val="all" title="${de ? "Alle Filter müssen zutreffen (Und)" : "All filters must match (AND)"}">ALL</button>
+          <button class="${g.mode === "any" ? "on" : ""}" data-scr="mode" data-g="${gi}" data-val="any" title="${de ? "Mindestens ein Filter muss zutreffen (Oder)" : "At least one filter must match (OR)"}">ANY</button>
+        </span>
+        <button class="scr-x" data-scr="delgroup" data-g="${gi}" title="${de ? "Gruppe löschen" : "Delete group"}">✕</button>
+      </header>
+      ${g.filters.map((f, fi) => {
+        const def = F[f.field];
+        return `<div class="scr-filter${f.on ? "" : " scr-filter--off"}">
+          <label class="scr-check"><input type="checkbox" data-scr="on" data-g="${gi}" data-f="${fi}"${f.on ? " checked" : ""}><span></span></label>
+          <span class="scr-filter__label">${esc(def.label)}</span>
+          ${def.kind === "text"
+            ? `<span class="scr-op scr-op--static">∋</span>`
+            : `<button class="scr-op" data-scr="op" data-g="${gi}" data-f="${fi}" title="${de ? "Operator umschalten" : "Toggle operator"}">${f.op === "<" ? "&lt;" : "&gt;"}</button>`}
+          <span class="scr-val"><input data-scr="val" data-g="${gi}" data-f="${fi}" value="${esc(String(f.value ?? ""))}" ${def.kind === "text" ? "" : `inputmode="decimal"`} aria-label="${esc(def.label)}">${def.unit ? `<em>${esc(def.unit)}</em>` : ""}</span>
+          <button class="scr-x" data-scr="delfilter" data-g="${gi}" data-f="${fi}" title="${de ? "Filter entfernen" : "Remove filter"}">✕</button>
+        </div>`;
+      }).join("")}
+      <select class="scr-add" data-scr="addfilter" data-g="${gi}"><option value="">+ Filter</option>${fieldOpts}</select>
+    </section>`).join("");
+  return `<details class="scr-panel" open>
+      <summary>${de ? "Filter" : "Filters"} <span class="lead-dim">· ${_scrGroups.length} ${de ? "Gruppen" : "groups"}</span></summary>
+      <div class="scr-tpl">
+        <select data-scr="tpl"><option value="">${de ? "Vorlage wählen…" : "Choose template…"}</option>
+          ${Object.keys(tpls).sort().map((n) => `<option value="${esc(n)}"${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>
+        <button class="scr-btn" data-scr="save" title="${de ? "Aktuelle Filter als Vorlage speichern" : "Save current filters as template"}">💾</button>
+        <button class="scr-btn" data-scr="deltpl" title="${de ? "Gewählte Vorlage löschen" : "Delete selected template"}"${cur ? "" : " disabled"}>🗑</button>
+        <button class="scr-btn" data-scr="reset" title="${de ? "Auf Deepvue-Vorlage zurücksetzen" : "Reset to Deepvue preset"}">↺</button>
+      </div>
+      ${groups}
+      <button class="scr-addgroup" data-scr="addgroup">+ ${de ? "Gruppe" : "Group"}</button>
+    </details>`;
+}
+
+function scrResultsHtml(de) {
+  const v = ipView();
+  const exch = new Map();
+  for (const c of Object.values(_leadersCons?.themes || {}))
+    for (const tv of c.tickers || []) if (tv.includes(":")) exch.set(tv.split(":").pop().replace(/\./g, "-").toUpperCase(), tv);
+  const tvOf = (s) => exch.get(s.toUpperCase()) ?? s.replace(/-/g, ".");
+  const rows = _SCR.sortRows(_SCR.applyGroups(_scrRows, _scrGroups), _scrSort.key, _scrSort.dir);
+  _scrLast = rows.map((r) => ({ ...r, tv: tvOf(r.sym) }));
+  const head = SCR_COLS.map(([k, l]) => {
+    const on = _scrSort.key === k;
+    return `<th class="scr-th${on ? " scr-th--on" : ""}${k === "sym" || k === "ind" ? " scr-th--l" : ""}" data-scrsort="${k}">${esc(l)}${on ? (_scrSort.dir === "asc" ? " ▲" : " ▼") : ""}</th>`;
+  }).join("");
+  const body = _scrLast.map((r) => {
+    const rs = ipRsAttrs(r.sym, v);
+    return `<tr>${SCR_COLS.map(([k]) => k === "sym"
+      ? `<td class="scr-td--l"><a class="lead-name${rs.cls}" href="${finvizQuoteUrl(r.sym)}" target="_blank" rel="noopener" title="${esc(`${r.tv} · ${rs.title}`)}">${esc(r.sym)}</a></td>`
+      : k === "ind" ? `<td class="scr-td--l ip-ind" title="${esc(r.ind ?? "")}">${esc(r.ind ?? "—")}</td>`
+      : `<td>${scrFmt(k, r[k])}</td>`).join("")}</tr>`;
+  }).join("");
+  const content = !_scrLast.length
+    ? `<p class="ip-hint">${de ? "Keine Treffer – Filter lockern." : "No matches – loosen the filters."}</p>`
+    : v.charts
+      ? ipChartsHtml(_scrLast.map((r) => ({ sym: r.sym, tv: r.tv,
+          extra: `AS 3M ${r.as3m ?? "—"} · ${r.ind ? esc(r.ind) : ""}` })), v)
+      : `<div class="table-scroll scr-table-wrap"><table class="lead-table scr-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<div class="scr-results__head">
+      <div class="scr-count"><b>${_scrLast.length}</b> <span class="lead-dim">${de ? "Treffer von" : "matches of"} ${_scrRows.length}</span></div>
+      <span class="lead-actions">
+        <button class="top20-btn scr-txt-btn" title="${de ? "TradingView: Watchlist → Liste importieren" : "TradingView: watchlist → import list"}">⬇ .txt</button>
+        <button class="top20-btn scr-copy-btn">⧉ ${de ? "Kopieren" : "Copy"}</button>
+      </span>
+    </div>
+    ${ipViewBarHtml(v, de)}
+    ${content}`;
+}
+
+async function renderScrTab() {
+  const box = document.getElementById("inplay-container");
+  if (!box) return;
+  const de = ipDe();
+  if (!_scrData) box.innerHTML = `<p class="loading">${t("loading")}</p>`;
+  try {
+    if (!_SCR) _SCR = await import("./screener.js?v=" + Date.now());
+    if (!_IP) _IP = await import("./inPlayHorizon.js?v=" + Date.now());   // rsTier
+    if (!_scrData && !_scrFailed) {
+      const r = await fetch("data/screener.json?t=" + Date.now());
+      if (r.ok) _scrData = await r.json(); else _scrFailed = true;
+    }
+  } catch (e) {
+    console.error("AS-Rating-Reiter konnte nicht geladen werden:", e);
+    _scrFailed = true;
+  }
+  if (_inPlaySub !== "as") return;
+  if (!_scrData) {
+    box.innerHTML = `<p class="ip-hint">${de ? "Screener-Daten folgen mit dem nächsten Post-Close-Lauf." : "Screener data arrives with the next post-close run."}</p>`;
+    return;
+  }
+  await ensureLeadersData();
+  if (_inPlaySub !== "as") return;
+  if (_scrRowsSrc !== _scrData) { _scrRows = _SCR.buildRows(_scrData, rsOfSym); _scrRowsSrc = _scrData; }
+  if (!_scrGroups) _scrGroups = _SCR.sanitizeGroups(lsGet(SCR_LS.groups, null));
+  if (!_scrSort) { const s = lsGet(SCR_LS.sort, null); _scrSort = s && _SCR.FIELDS[s.key] || s?.key === "sym" ? s : { key: "as3m", dir: "desc" }; }
+
+  box.innerHTML = `<div class="heading-group"><h2>&#128202; In Play · AS Rating</h2></div>
+    <p class="picks-subtitle">${de
+      ? `Screener im Deepvue-Stil. <b>AS</b> = Absolute Strength: Perzentil (1–100) der reinen Kursperformance im Zeitraum gegen alle ${_scrRows.length} Aktien des Universums, 100 = beste. Innerhalb einer Gruppe <b>ALL</b> (Und) oder <b>ANY</b> (Oder), Gruppen untereinander Und. Market Cap = Aktienanzahl (Wochen-Cache) × Kurs.`
+      : `Deepvue-style screener. <b>AS</b> = absolute strength: percentile (1–100) of raw price performance over the period against all ${_scrRows.length} stocks of the universe, 100 = best. Within a group <b>ALL</b> (AND) or <b>ANY</b> (OR), groups combined with AND. Market cap = shares (weekly cache) × price.`}
+      <span class="lead-dim">${de ? "Stand" : "As of"} ${esc(_scrData.data_date)}</span></p>
+    <div class="scr-layout">
+      <aside class="scr-side">${scrPanelHtml(de)}</aside>
+      <div class="scr-results">${scrResultsHtml(de)}</div>
+    </div>`;
+  wireScr(box, de);
+}
+
+function scrSave() { lsSet(SCR_LS.groups, _scrGroups); }
+
+function scrRefreshResults(box, de) {
+  const res = box.querySelector(".scr-results");
+  if (!res) return;
+  res.innerHTML = scrResultsHtml(de);
+  wireScrResults(box, de);
+}
+
+function wireScrResults(box, de) {
+  const res = box.querySelector(".scr-results");
+  wireIpView(res, () => scrRefreshResults(box, de));
+  res.querySelectorAll("[data-scrsort]").forEach((th) => th.onclick = () => {
+    const k = th.dataset.scrsort;
+    _scrSort = _scrSort.key === k ? { key: k, dir: _scrSort.dir === "desc" ? "asc" : "desc" }
+      : { key: k, dir: k === "sym" || k === "ind" ? "asc" : "desc" };
+    lsSet(SCR_LS.sort, _scrSort);
+    scrRefreshResults(box, de);
+  });
+  const txtBtn = res.querySelector(".scr-txt-btn"), copyBtn = res.querySelector(".scr-copy-btn");
+  txtBtn.onclick = () => scrExport(txtBtn, "txt");
+  copyBtn.onclick = () => scrExport(copyBtn, "copy");
+}
+
+function wireScr(box, de) {
+  const side = box.querySelector(".scr-side");
+  const rerenderAll = () => { scrSave(); renderScrTab(); };
+  const at = (el) => [_scrGroups[+el.dataset.g], el.dataset.f !== undefined ? +el.dataset.f : null];
+  side.querySelectorAll("[data-scr]").forEach((el) => {
+    const kind = el.dataset.scr;
+    if (kind === "val") {
+      // Tippen filtert live, ohne das Panel neu zu zeichnen (Fokus bleibt).
+      el.oninput = () => {
+        const [g, fi] = at(el);
+        const def = _SCR.FIELDS[g.filters[fi].field];
+        const raw = el.value.trim();
+        g.filters[fi].value = def.kind === "text" ? raw : raw === "" ? "" : Number(raw.replace(",", "."));
+        scrSave();
+        scrRefreshResults(box, de);
+      };
+      return;
+    }
+    if (kind === "on") { el.onchange = () => { const [g, fi] = at(el); g.filters[fi].on = el.checked; el.closest(".scr-filter").classList.toggle("scr-filter--off", !el.checked); scrSave(); scrRefreshResults(box, de); }; return; }
+    if (kind === "addfilter") {
+      el.onchange = () => {
+        const k = el.value; if (!k) return;
+        const def = _SCR.FIELDS[k];
+        _scrGroups[+el.dataset.g].filters.push({ field: k, op: def.kind === "text" ? "contains" : ">", value: def.kind === "text" ? "" : "", on: true });
+        rerenderAll();
+      };
+      return;
+    }
+    if (kind === "tpl") {
+      el.onchange = () => {
+        const tpls = lsGet(SCR_LS.templates, {});
+        lsSet(SCR_LS.tpl, el.value);
+        if (el.value && tpls[el.value]) _scrGroups = _SCR.sanitizeGroups(tpls[el.value]);
+        rerenderAll();
+      };
+      return;
+    }
+    el.onclick = () => {
+      const [g, fi] = at(el);
+      if (kind === "mode") g.mode = el.dataset.val;
+      else if (kind === "op") g.filters[fi].op = g.filters[fi].op === ">" ? "<" : ">";
+      else if (kind === "delfilter") g.filters.splice(fi, 1);
+      else if (kind === "delgroup") _scrGroups.splice(+el.dataset.g, 1);
+      else if (kind === "addgroup") _scrGroups.push({ mode: "all", filters: [] });
+      else if (kind === "reset") { _scrGroups = _SCR.defaultGroups(); lsSet(SCR_LS.tpl, ""); }
+      else if (kind === "save") {
+        const name = (prompt(de ? "Name der Vorlage:" : "Template name:", lsGet(SCR_LS.tpl, "") || "") || "").trim();
+        if (!name) return;
+        const tpls = lsGet(SCR_LS.templates, {});
+        tpls[name] = _scrGroups;
+        lsSet(SCR_LS.templates, tpls);
+        lsSet(SCR_LS.tpl, name);
+        showToast(de ? `Vorlage „${name}“ gespeichert` : `Template "${name}" saved`);
+      } else if (kind === "deltpl") {
+        const name = lsGet(SCR_LS.tpl, "");
+        if (!name) return;
+        const tpls = lsGet(SCR_LS.templates, {});
+        delete tpls[name];
+        lsSet(SCR_LS.templates, tpls);
+        lsSet(SCR_LS.tpl, "");
+        showToast(de ? `Vorlage „${name}“ gelöscht` : `Template "${name}" deleted`);
+      }
+      if (!_scrGroups.length) _scrGroups = _SCR.defaultGroups();
+      rerenderAll();
+    };
+  });
+  wireScrResults(box, de);
+}
+
+function scrExport(btn, mode) {
+  const de = ipDe();
+  if (!_scrLast.length) { showToast(de ? "Keine Treffer zum Exportieren" : "No matches to export"); return; }
+  const tvOf = (s) => _scrLast.find((r) => r.sym === s)?.tv ?? s;
+  const n = _scrLast.length;
+  if (mode === "copy") {
+    navigator.clipboard.writeText(_scrLast.map((r) => r.tv).join(",")).then(() => {
+      flashDone(btn);
+      showToast(de ? `${n} Ticker kopiert!` : `${n} tickers copied!`);
+    });
+    return;
+  }
+  const blob = new Blob([_SCR.tvText(_scrLast, tvOf, lsGet(SCR_LS.tpl, "") || "AS Rating")], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `inplay_as_rating_${_scrData.data_date}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  showToast(de ? `Watchlist mit ${n} Tickern gespeichert` : `Watchlist with ${n} tickers saved`);
+}
+
 // -- In-Play-Unterreiter "IPOs" ----------------------------------------------
 // Neulinge (<= 365 Tage) mit Pivot A/B, Basis-Status und Ampel
 // "IPO-Risikoappetit". Logik: static/ipoMetrics.js, Daten: data/ipo_bars.json.
@@ -4456,6 +4724,7 @@ let _ipoLast = null;           // angezeigte Zeilen, fuer den Export
 function renderInPlaySub() {
   if (_inPlaySub === "ipo") return _IPOM ? renderIpoTab() : undefined;
   if (_inPlaySub === "glb") return _glbData || _glbFailed ? renderGlbTab() : undefined;
+  if (_inPlaySub === "as") return _scrData || _scrFailed ? renderScrTab() : undefined;
   if (_inPlaySub !== "main" && _IP) return renderInPlayHorizon(_inPlaySub);
 }
 
@@ -4907,8 +5176,9 @@ async function loadData() {
       if (leadersPanelVisible()) renderLeadersTab();
       // In-Play-Zeitreiter zeichnet in einen eigenen Container nach.
       _glbData = null; _glbFailed = false;
+      _scrData = null; _scrFailed = false;
       _ipoData = null; _ipoFailed = false;   // IPO-Datei beim naechsten Zeichnen frisch holen
-      if (_inPlaySub !== "main" && !document.querySelector('[data-panel="lab"]')?.classList.contains("hidden")) (_inPlaySub === "glb" ? renderGlbTab() : renderInPlaySub());
+      if (_inPlaySub !== "main" && !document.querySelector('[data-panel="lab"]')?.classList.contains("hidden")) (_inPlaySub === "glb" ? renderGlbTab() : _inPlaySub === "as" ? renderScrTab() : renderInPlaySub());
     } else {
       document.getElementById("etf-loading").classList.add("hidden");
       document.getElementById("etf-error").textContent = t("etfNoData");

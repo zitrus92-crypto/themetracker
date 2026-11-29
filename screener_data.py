@@ -8,6 +8,7 @@ rechnet docs/static/screener.js im Browser.
 Market Cap = Aktienanzahl (Wochen-Cache via yfinance) x Schlusskurs.
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import time
 from datetime import date
 
 SCREEN_CFG = {
@@ -21,7 +22,9 @@ SCREEN_CFG = {
     "HIGH_BARS": 252,
     "SHARES_MAX_AGE_DAYS": 7,
     "SHARES_MIN_COVERAGE": 0.5,
-    "SHARES_WORKERS": 8,
+    "SHARES_WORKERS": 4,
+    "SHARES_RETRY_WORKERS": 2,
+    "SHARES_RETRY_SLEEP": 30,     # Sekunden Pause vor dem 2. Durchgang
 }
 
 FIELDS = ["px", "p1w", "p1m", "p3m", "p6m", "p12m", "dv20", "dv50",
@@ -81,37 +84,60 @@ def _yf_shares(tk):
     return int(s) if s else None
 
 
-def fetch_shares(tickers, prev, today, cfg=SCREEN_CFG, fetcher=None):
-    """Wochen-Cache {"date", "shares": {tk: n}}.
-
-    Frischer Cache (< SHARES_MAX_AGE_DAYS) wird unveraendert zurueckgegeben.
-    Sonst Neuabruf; Fehlschlaege behalten den alten Wert; bei zu geringer
-    Abdeckung bleibt der alte Cache komplett stehen.
-    """
-    prev = prev or {}
-    if prev.get("date"):
-        age = (date.fromisoformat(today) - date.fromisoformat(prev["date"])).days
-        if age < cfg["SHARES_MAX_AGE_DAYS"]:
-            return prev
-    fetcher = fetcher or _yf_shares
-    old = dict(prev.get("shares") or {})
-    got = {}
+def _fetch_many(tickers, fetcher, cfg):
+    """{tk: n} fuer alle Ticker mit Wert. Fehlgeschlagene Abrufe (Exception,
+    z. B. Yahoo-Drosselung) bekommen nach einer Pause einen zweiten Durchgang
+    mit weniger Parallelitaet; None = keine Daten, kein Retry."""
+    got, failed = {}, []
 
     def _one(tk):
         try:
-            return tk, fetcher(tk)
+            return tk, fetcher(tk), False
         except Exception:
-            return tk, None
+            return tk, None, True
 
-    with ThreadPoolExecutor(max_workers=cfg["SHARES_WORKERS"]) as pool:
-        for fut in as_completed([pool.submit(_one, tk) for tk in tickers]):
-            tk, n = fut.result()
-            if n:
-                got[tk] = n
-    if tickers and len(got) < cfg["SHARES_MIN_COVERAGE"] * len(tickers):
-        print(f"    WARNING: Aktienanzahl nur fuer {len(got)}/{len(tickers)} Ticker — alter Cache bleibt.")
+    def _run(todo, workers):
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for fut in as_completed([pool.submit(_one, tk) for tk in todo]):
+                tk, n, err = fut.result()
+                if n:
+                    got[tk] = n
+                elif err:
+                    failed.append(tk)
+
+    _run(tickers, cfg["SHARES_WORKERS"])
+    if failed:
+        retry, failed[:] = list(failed), []
+        time.sleep(cfg["SHARES_RETRY_SLEEP"])
+        _run(retry, cfg["SHARES_RETRY_WORKERS"])
+        if failed:
+            print(f"    WARNING: Aktienanzahl fuer {len(failed)} Ticker auch im 2. Durchgang gescheitert.")
+    return got
+
+
+def fetch_shares(tickers, prev, today, cfg=SCREEN_CFG, fetcher=None):
+    """Cache {"date", "shares": {tk: n}}.
+
+    Frischer Cache (< SHARES_MAX_AGE_DAYS): nur fehlende Ticker nachholen
+    (Datum bleibt). Sonst Neuabruf aller; Fehlschlaege behalten den alten
+    Wert; bei zu geringer Abdeckung bleibt der alte Cache komplett stehen.
+    """
+    prev = prev or {}
+    old = dict(prev.get("shares") or {})
+    fresh = False
+    if prev.get("date"):
+        age = (date.fromisoformat(today) - date.fromisoformat(prev["date"])).days
+        fresh = age < cfg["SHARES_MAX_AGE_DAYS"]
+    todo = [tk for tk in tickers if tk not in old] if fresh else list(tickers)
+    if not todo:
         return prev
-    shares = {tk: got.get(tk, old.get(tk)) for tk in set(tickers) | set(old) if got.get(tk, old.get(tk))}
+    got = _fetch_many(todo, fetcher or _yf_shares, cfg)
+    if fresh:
+        return {"date": prev["date"], "shares": {**old, **got}} if got else prev
+    if len(got) < cfg["SHARES_MIN_COVERAGE"] * len(todo):
+        print(f"    WARNING: Aktienanzahl nur fuer {len(got)}/{len(todo)} Ticker — alter Cache bleibt.")
+        return prev
+    shares = {tk: got.get(tk, old.get(tk)) for tk in set(todo) | set(old) if got.get(tk, old.get(tk))}
     return {"date": today, "shares": shares}
 
 

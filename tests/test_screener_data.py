@@ -54,9 +54,28 @@ class TestShares(unittest.TestCase):
     def test_fresh_cache_is_reused(self):
         prev = {"date": "2026-11-25", "shares": {"A": 10}}
         calls = []
-        out = sd.fetch_shares(["A", "B"], prev, "2026-11-28", fetcher=lambda tk: calls.append(tk) or 5)
+        out = sd.fetch_shares(["A"], prev, "2026-11-28", fetcher=lambda tk: calls.append(tk) or 5)
         self.assertEqual(out, prev)
         self.assertEqual(calls, [])
+
+    def test_fresh_cache_tops_up_missing_only(self):
+        prev = {"date": "2026-11-25", "shares": {"A": 10}}
+        calls = []
+        out = sd.fetch_shares(["A", "B"], prev, "2026-11-28",
+                              fetcher=lambda tk: calls.append(tk) or 5, cfg={**sd.SCREEN_CFG, "SHARES_RETRY_SLEEP": 0})
+        self.assertEqual(calls, ["B"])
+        self.assertEqual(out, {"date": "2026-11-25", "shares": {"A": 10, "B": 5}})
+
+    def test_failed_tickers_get_a_second_pass(self):
+        seen = {}
+        def f(tk):
+            seen[tk] = seen.get(tk, 0) + 1
+            if seen[tk] == 1:
+                raise RuntimeError("Too Many Requests")
+            return 9
+        out = sd.fetch_shares(["A", "B"], None, "2026-11-28", fetcher=f,
+                              cfg={**sd.SCREEN_CFG, "SHARES_RETRY_SLEEP": 0})
+        self.assertEqual(out["shares"], {"A": 9, "B": 9})
 
     def test_stale_cache_refetches_and_keeps_old_on_failure(self):
         prev = {"date": "2026-11-01", "shares": {"A": 10, "B": 20}}
@@ -64,13 +83,15 @@ class TestShares(unittest.TestCase):
             if tk == "B":
                 raise RuntimeError("boom")
             return {"A": 11, "C": 30}.get(tk)
-        out = sd.fetch_shares(["A", "B", "C"], prev, "2026-11-28", fetcher=f)
+        out = sd.fetch_shares(["A", "B", "C"], prev, "2026-11-28", fetcher=f,
+                              cfg={**sd.SCREEN_CFG, "SHARES_RETRY_SLEEP": 0})
         self.assertEqual(out["date"], "2026-11-28")
         self.assertEqual(out["shares"], {"A": 11, "B": 20, "C": 30})
 
     def test_low_coverage_keeps_previous_cache(self):
         prev = {"date": "2026-11-01", "shares": {"A": 10}}
-        out = sd.fetch_shares(["A", "B", "C", "D"], prev, "2026-11-28", fetcher=lambda tk: None)
+        out = sd.fetch_shares(["A", "B", "C", "D"], prev, "2026-11-28", fetcher=lambda tk: None,
+                              cfg={**sd.SCREEN_CFG, "SHARES_RETRY_SLEEP": 0})
         self.assertEqual(out, prev)
 
     def test_no_prev(self):
