@@ -50,6 +50,38 @@ class TestMetrics(unittest.TestCase):
         self.assertIsNone(sd.metrics(c, h, l, v))
 
 
+class TestSinceIpo(unittest.TestCase):
+    def test_young_stock_uses_available_bars(self):
+        n = 6
+        c = [None] * 100 + [100.0 + i for i in range(n)]
+        h = [None] * 100 + [x * 1.02 for x in c[100:]]
+        l = [None] * 100 + [x * 0.98 for x in c[100:]]
+        v = [None] * 100 + [1_000_000] * n
+        m = sd.metrics(c, h, l, v)
+        self.assertEqual(m["nb"], 6)
+        self.assertEqual(m["dv20"], round(sum(a * b for a, b in zip(c[100:], v[100:])) / 6))
+        self.assertAlmostEqual(m["adr"], round((1.02 / 0.98 - 1) * 100, 2))
+        self.assertIsNotNone(m["atr"])
+        self.assertIsNone(m["d200"])        # SMA/Steigung/AS bleiben leer -> per Filter-Ausnahme
+        self.assertIsNone(m["s200"])
+        self.assertIsNone(m["p1m"])
+
+    def test_too_young_stays_none(self):
+        c = [None] * 100 + [10.0, 11.0, 12.0]
+        h = [None] * 100 + [11.0, 12.0, 13.0]
+        l = [None] * 100 + [9.0, 10.0, 11.0]
+        v = [None] * 100 + [5, 5, 5]
+        m = sd.metrics(c, h, l, v)
+        self.assertEqual(m["nb"], 3)
+        self.assertIsNone(m["dv20"])
+        self.assertIsNone(m["adr"])
+
+    def test_old_stock_with_gap_stays_none(self):
+        c, h, l, v = ramp(300)
+        c[-3] = None
+        self.assertIsNone(sd.metrics(c, h, l, v)["dv20"])
+
+
 class TestShares(unittest.TestCase):
     def test_fresh_cache_is_reused(self):
         prev = {"date": "2026-11-25", "shares": {"A": 10}}

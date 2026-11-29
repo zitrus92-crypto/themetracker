@@ -20,6 +20,7 @@ SCREEN_CFG = {
     "ADR_BARS": 20,
     "ATR_BARS": 14,
     "HIGH_BARS": 252,
+    "MIN_SINCE_IPO": 5,     # junge Aktien: $-Vol/ADR/ATR ueber vorhandene Bars ab 5 Tagen
     "SHARES_MAX_AGE_DAYS": 7,
     "SHARES_MIN_COVERAGE": 0.5,
     "SHARES_WORKERS": 4,
@@ -28,7 +29,7 @@ SCREEN_CFG = {
 }
 
 FIELDS = ["px", "p1w", "p1m", "p3m", "p6m", "p12m", "dv20", "dv50",
-          "d50", "d200", "s200", "adr", "atr", "dh"]
+          "d50", "d200", "s200", "adr", "atr", "dh", "nb"]
 
 
 def _win(x, n, end=None):
@@ -45,27 +46,44 @@ def _r(x, d=2):
 
 
 def metrics(c, h, l, v, cfg=SCREEN_CFG):
-    """Kennzahlen am letzten Bar oder None (kein letzter Close)."""
+    """Kennzahlen am letzten Bar oder None (kein letzter Close).
+
+    Junge Aktien (Historie kuerzer als das Fenster, davor nur None = IPO):
+    $-Vol, ADR und ATR ueber alle vorhandenen Bars ab MIN_SINCE_IPO. SMA,
+    Steigung und Performance bleiben leer (Filter-Ausnahme im Browser).
+    """
     if not c or c[-1] is None or c[-1] <= 0:
         return None
     last = c[-1]
-    out = {"px": _r(last)}
+    first = next(i for i, x in enumerate(c) if x is not None)
+    avail = len(c) - first                       # Bars seit erstem Handelstag
+    mn = cfg["MIN_SINCE_IPO"]
+
+    def win(x, n):
+        """Fenster n, bei junger Aktie alle vorhandenen Bars (>= mn)."""
+        if avail >= n:
+            return _win(x, n)
+        return _win(x, avail) if avail >= mn else None
+
+    out = {"px": _r(last), "nb": avail}
     for k, n in cfg["PERF"].items():
         base = c[-1 - n] if len(c) > n else None
         out[k] = _r((last / base - 1) * 100) if base else None
     for k, n in cfg["DVOL"].items():
-        wc, wv = _win(c, n), _win(v, n)
-        out[k] = round(sum(a * b for a, b in zip(wc, wv)) / n) if wc and wv else None
+        wc, wv = win(c, n), win(v, n)
+        out[k] = round(sum(a * b for a, b in zip(wc, wv)) / len(wc)) if wc and wv else None
     for k, n in cfg["SMA"].items():
         w = _win(c, n)
         out[k] = _r((last / (sum(w) / n) - 1) * 100) if w else None
     n, k = cfg["SLOPE_SMA"], cfg["SLOPE_BARS"]
     now, prev = _win(c, n), _win(c, n, len(c) - k)
     out["s200"] = _r((sum(now) / sum(prev) - 1) * 100) if now and prev else None
-    wh, wl = _win(h, cfg["ADR_BARS"]), _win(l, cfg["ADR_BARS"])
+    wh, wl = win(h, cfg["ADR_BARS"]), win(l, cfg["ADR_BARS"])
     out["adr"] = (_r((sum(a / b for a, b in zip(wh, wl)) / len(wh) - 1) * 100)
                   if wh and wl and all(b > 0 for b in wl) else None)
     na = cfg["ATR_BARS"]
+    if avail < na + 1 and avail >= mn:
+        na = avail - 1                            # junge Aktie: alle True Ranges seit IPO
     th, tl, tc = _win(h, na), _win(l, na), _win(c, na + 1)
     if th and tl and tc:
         trs = [max(a - b, abs(a - pc), abs(b - pc)) for a, b, pc in zip(th, tl, tc[:-1])]
