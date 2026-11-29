@@ -4644,8 +4644,15 @@ async function renderScrTab() {
   if (_scrRowsSrc !== _scrData) { _scrRows = _SCR.buildRows(_scrData, rsOfSym); _scrRowsSrc = _scrData; }
   if (!_scrGroups) _scrGroups = _SCR.sanitizeGroups(lsGet(SCR_LS.groups, null));
   if (!_scrSort) _scrSort = _SCR.sanitizeSort(lsGet(SCR_LS.sort, null));
+  const mode = lsGet("scr_mode", "screener") === "bs" ? "bs" : "screener";
+  const modeSeg = `<span class="scr-viewseg scr-modeseg" role="group" aria-label="${de ? "Modus" : "Mode"}">
+      <button class="${mode === "screener" ? "on" : ""}" data-scrmode="screener">⚙ Screener</button>
+      <button class="${mode === "bs" ? "on" : ""}" data-scrmode="bs">🐂 ${de ? "Bull-Snort-Historie" : "Bull snort history"}</button>
+    </span>`;
+  const wireMode = () => box.querySelectorAll("[data-scrmode]").forEach((b) => b.onclick = () => { lsSet("scr_mode", b.dataset.scrmode); renderScrTab(); });
+  if (mode === "bs") { await renderBullSnortHistory(box, de, modeSeg); wireMode(); return; }
 
-  box.innerHTML = `<div class="heading-group"><h2>&#128202; In Play · AS Rating</h2></div>
+  box.innerHTML = `<div class="heading-group scr-headrow"><h2>&#128202; In Play · AS Rating</h2>${modeSeg}</div>
     <p class="picks-subtitle">${de
       ? `Screener mit Filtergruppen. <b>AS</b> = Absolute Strength: Perzentil (1–100) der reinen Kursperformance im Zeitraum gegen alle ${_scrRows.length} Aktien des Universums, 100 = beste. Innerhalb einer Gruppe <b>AND</b> (alle Filter) oder <b>OR</b> (mindestens einer), Gruppen untereinander Und. Market Cap = Aktienanzahl (Wochen-Cache) × Kurs.`
       : `Screener with filter groups. <b>AS</b> = absolute strength: percentile (1–100) of raw price performance over the period against all ${_scrRows.length} stocks of the universe, 100 = best. Within a group <b>AND</b> (all filters) or <b>OR</b> (at least one), groups combined with AND. Market cap = shares (weekly cache) × price.`}
@@ -4655,6 +4662,94 @@ async function renderScrTab() {
       <div class="scr-results">${scrResultsHtml(de)}</div>
     </div>`;
   wireScr(box, de);
+  wireMode();
+}
+
+// -- AS Rating · Bull-Snort-Historie (Oliver Kell) ------------------------------
+// Alle Bull Snorts der letzten 20 Handelstage aus data/bull_snorts.json,
+// je Tag gruppiert; "hält" = heutiger Kurs über dem Tief des Snort-Tags.
+let _bsData = null, _bsFailed = false, _bsLast = [];
+
+async function renderBullSnortHistory(box, de, modeSeg) {
+  if (!_bsData && !_bsFailed) {
+    try {
+      const r = await fetch("data/bull_snorts.json?t=" + Date.now());
+      if (r.ok) _bsData = await r.json(); else _bsFailed = true;
+    } catch { _bsFailed = true; }
+  }
+  if (_inPlaySub !== "as") return;
+  const head = `<div class="heading-group scr-headrow"><h2>&#128002; In Play · Bull Snorts</h2>${modeSeg}</div>`;
+  if (!_bsData) {
+    box.innerHTML = `${head}<p class="ip-hint">${de ? "Bull-Snort-Daten folgen mit dem nächsten Post-Close-Lauf." : "Bull snort data arrives with the next post-close run."}</p>`;
+    return;
+  }
+  const v = ipView();
+  const holdOnly = lsGet("scr_bs_hold", false) === true;
+  const bySym = new Map((_scrRows || []).map((r) => [r.sym, r]));
+  const evs = _bsData.events.map((e) => {
+    const r = bySym.get(e.t) || {};
+    const px = e.px ?? r.px ?? null;
+    return { ...e, nowPx: px, sinceClose: px && e.close ? (px / e.close - 1) * 100 : null,
+      holds: px != null && e.low != null ? px > e.low : null, as1m: r.as1m ?? null, stage: r.stage ?? null };
+  }).filter((e) => !holdOnly || e.holds === true);
+  const dates = [...new Set(evs.map((e) => e.date))];
+  _bsLast = dates.map((d) => ({ date: d, evs: evs.filter((e) => e.date === d) }));
+  const cfg = _bsData.cfg || {};
+  const pc = (x) => (x == null ? "—" : `<span class="${x >= 0 ? "lead-pos" : "lead-neg"}">${x > 0 ? "+" : ""}${x.toFixed(1)} %</span>`);
+  const cols = ["Ticker", "Industry", de ? "Snort-Close" : "Snort close", "% Chg", "RV 20T", "$-Vol", "DCR", "AS 1M", "Stage", de ? "seit Snort" : "since snort", de ? "hält" : "holds"];
+  const rowHtml = (e) => {
+    const rs = ipRsAttrs(e.t, v);
+    return `<tr>
+      <td class="scr-td--l"><a class="lead-name${rs.cls}" href="${finvizQuoteUrl(e.t)}" target="_blank" rel="noopener" title="${esc(rs.title)}">${esc(e.t)}</a></td>
+      <td class="scr-td--l ip-ind" title="${esc(e.ind ?? "")}">${esc(e.ind ?? "—")}</td>
+      <td>${e.close?.toFixed(2) ?? "—"}</td><td>${pc(e.chg)}</td><td>${e.rv?.toFixed(1) ?? "—"}×</td>
+      <td>${leadDvol(e.dvd)}</td><td>${e.dcr?.toFixed(0) ?? "—"} %</td>
+      <td>${scrFmt("as1m", e.as1m)}</td><td>${e.stage ? scrFmt("stage", e.stage) : "—"}</td>
+      <td>${pc(e.sinceClose)}</td>
+      <td>${e.holds === true ? `<span class="lead-pos">✓</span>` : e.holds === false ? `<span class="lead-neg">✗</span>` : "—"}</td></tr>`;
+  };
+  const groups = _bsLast.map((g) => `<div class="lead-card ip-card">
+      <div class="lead-card__head"><span class="lead-name">${esc(g.date)}</span><span class="lead-rank">${g.evs.length} Bull Snort${g.evs.length === 1 ? "" : "s"}</span></div>
+      ${v.charts
+        ? ipChartsHtml(g.evs.map((e) => ({ sym: e.t, tv: e.t, extra: `${pc(e.chg)} · RV ${e.rv?.toFixed(1)}× · ${e.holds ? "✓" : "✗"}` })), v)
+        : `<div class="table-scroll"><table class="lead-table scr-table"><thead><tr>${cols.map((c, i) => `<th${i < 2 ? ' class="scr-th--l"' : ""}>${c}</th>`).join("")}</tr></thead><tbody>${g.evs.map(rowHtml).join("")}</tbody></table></div>`}
+    </div>`).join("");
+  const nEv = evs.length, nT = new Set(evs.map((e) => e.t)).size;
+  box.innerHTML = `${head}
+    <p class="picks-subtitle">${de
+      ? `Oliver Kells Bull Snort an jedem der letzten ${_bsData.days} Handelstage: Schluss > ${cfg.MIN_PX ?? 5} $, RV 20T > ${cfg.RV ?? 3} (Volumen / Ø 20 Vortage), Veränderung > ${cfg.CHG ?? 3} %, $-Volumen des Tages > ${((cfg.DVOL ?? 20e6) / 1e6).toFixed(0)} Mio, DCR > ${cfg.DCR ?? 50} %. „hält“ = heutiger Kurs über dem Tief des Snort-Tags.`
+      : `Oliver Kell's bull snort on each of the last ${_bsData.days} trading days: close > $${cfg.MIN_PX ?? 5}, RV 20D > ${cfg.RV ?? 3}, change > ${cfg.CHG ?? 3} %, day $ volume > ${((cfg.DVOL ?? 20e6) / 1e6).toFixed(0)}M, DCR > ${cfg.DCR ?? 50} %. "holds" = today's price above the snort day's low.`}
+      <span class="lead-dim">${de ? "Stand" : "As of"} ${esc(_bsData.data_date)}</span></p>
+    <div class="scr-results__head">
+      <div class="scr-count"><b>${nEv}</b> <span class="lead-dim">Bull Snorts · ${nT} ${de ? "Aktien" : "stocks"} · ${dates.length} ${de ? "Tage" : "days"}</span></div>
+      <label class="lead-group"><input type="checkbox" data-bshold${holdOnly ? " checked" : ""}> ${de ? "nur haltende (über Snort-Tief)" : "holding only (above snort low)"}</label>
+      <span class="lead-actions">
+        <button class="top20-btn bs-txt-btn" title="${de ? "TradingView: Watchlist → Liste importieren. Je Tag eine ###Sektion." : "TradingView: one ###section per day."}">⬇ .txt</button>
+        <button class="top20-btn bs-copy-btn">⧉ ${de ? "Kopieren" : "Copy"}</button>
+      </span>
+    </div>
+    ${ipViewBarHtml(v, de)}
+    ${nEv ? groups : `<p class="ip-hint">${de ? "Keine Bull Snorts im Zeitraum." : "No bull snorts in the period."}</p>`}`;
+  box.querySelector("[data-bshold]").onchange = (e) => { lsSet("scr_bs_hold", e.target.checked); renderScrTab(); };
+  wireIpView(box, renderScrTab);
+  const exp = (btn, mode) => {
+    const secs = _bsLast.filter((g) => g.evs.length);
+    if (!secs.length) { showToast(de ? "Keine Bull Snorts zum Exportieren" : "No bull snorts to export"); return; }
+    const uniq = [...new Set(secs.flatMap((g) => g.evs.map((e) => e.t.replace(/-/g, "."))))];
+    if (mode === "copy") {
+      navigator.clipboard.writeText(uniq.join(",")).then(() => { flashDone(btn); showToast(de ? `${uniq.length} Ticker kopiert!` : `${uniq.length} tickers copied!`); });
+      return;
+    }
+    const txt = secs.map((g) => `###Bull Snort ${g.date}\n${g.evs.map((e) => e.t.replace(/-/g, ".")).join("\n")}`).join("\n") + "\n";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain" }));
+    a.download = `bull_snorts_${_bsData.data_date}.txt`;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+    showToast(de ? `Watchlist mit ${uniq.length} Tickern gespeichert` : `Watchlist with ${uniq.length} tickers saved`);
+  };
+  const t1 = box.querySelector(".bs-txt-btn"), t2 = box.querySelector(".bs-copy-btn");
+  t1.onclick = () => exp(t1, "txt"); t2.onclick = () => exp(t2, "copy");
 }
 
 function scrSave() { lsSet(SCR_LS.groups, _scrGroups); }
@@ -5382,6 +5477,7 @@ async function loadData() {
       _glbData = null; _glbFailed = false;
       _scrData = null; _scrFailed = false;
       _tetfData = null; _tetfFailed = false;
+      _bsData = null; _bsFailed = false;
       _ipoData = null; _ipoFailed = false;   // IPO-Datei beim naechsten Zeichnen frisch holen
       if (_inPlaySub !== "main" && !document.querySelector('[data-panel="lab"]')?.classList.contains("hidden")) (_inPlaySub === "glb" ? renderGlbTab() : _inPlaySub === "as" ? renderScrTab() : _inPlaySub === "etf" ? renderEtfThemeTab() : renderInPlaySub());
     } else {

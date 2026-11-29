@@ -1150,3 +1150,6 @@ details.wp-details { margin-bottom: 18px; }
 .tetf-prio { color: #fbbf24; font-size: 11px; }
 .tetf-hidden { margin-top: 10px; font-size: 12px; }
 .tetf-table { width: 100%; }
+/* AS Rating: Modus-Umschalter Screener | Bull-Snort-Historie */
+.scr-headrow { justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.scr-modeseg { margin-left: auto; }
