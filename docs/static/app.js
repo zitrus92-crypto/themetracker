@@ -4253,6 +4253,8 @@ const ipDe = () => _lang === "de";
 function renderInPlay() {
   document.querySelectorAll("#lab-subnav [data-ipsub]").forEach(b =>
     b.classList.toggle("active", b.dataset.ipsub === _inPlaySub));
+  // Mobil: aktiven Unterreiter in der wischbaren Leiste sichtbar halten.
+  document.querySelector("#lab-subnav .sub-btn.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   const main = _inPlaySub === "main";
   document.getElementById("lab-container")?.classList.toggle("hidden", !main);
   document.getElementById("inplay-container")?.classList.toggle("hidden", main);
@@ -4291,13 +4293,15 @@ const IPV_MAS = {
 };
 const IPV_CHART = { w: 640, h: 340, rangeD: "m6", rangeW: "y2" };
 
+// Wochen-SMAs mit neuem Schlüssel (2026-11-29): alle starten wieder eingeschaltet.
+const ipvMaKey = (tf, i) => (tf === "w" ? `ma_wk${i}` : `ma_d${i}`);
 function ipView() {
   const g = (k, d) => { const v = prefGet("ipv_" + k); return v === null || v === "" ? d : v; };
   return {
     charts: g("charts", "0") === "1",
     weekly: g("tf", "d") === "w",
     rsFrame: g("rs", "1") === "1",
-    ma: { d: [0, 1, 2].map((i) => g(`ma_d${i}`, "1") === "1"), w: [0, 1, 2].map((i) => g(`ma_w${i}`, "1") === "1") },
+    ma: { d: [0, 1, 2].map((i) => g(ipvMaKey("d", i), "1") === "1"), w: [0, 1, 2].map((i) => g(ipvMaKey("w", i), "1") === "1") },
   };
 }
 
@@ -4319,7 +4323,7 @@ function ipViewBarHtml(v, de, extra = "", { viewToggle = true } = {}) {
   const btn = (attr, val, on, label) => `<button class="xaxis-btn${on ? " active" : ""}" data-ipv="${attr}" data-val="${val}">${label}</button>`;
   const tf = v.weekly ? "w" : "d";
   const maBtns = IPV_MAS[tf].map(([ot, op], i) =>
-    btn(`ma_${tf}${i}`, v.ma[tf][i] ? "0" : "1", v.ma[tf][i], `${ot.toUpperCase()} ${op}`)).join("");
+    btn(ipvMaKey(tf, i), v.ma[tf][i] ? "0" : "1", v.ma[tf][i], `${ot.toUpperCase()} ${op}`)).join("");
   return `<div class="lead-bar ip-view-bar">
       ${viewToggle ? `<span class="lead-group"><span class="xaxis-toggle-label">${de ? "Ansicht" : "View"}</span>
         ${btn("charts", "0", !v.charts, de ? "Liste" : "List")}${btn("charts", "1", v.charts, "Charts")}</span>` : ""}
@@ -4512,7 +4516,9 @@ function scrPanelHtml(de) {
       }).join("")}
       <select class="scr-add" data-scr="addfilter" data-g="${gi}"><option value="">+ Filter</option>${fieldOpts}</select>
     </section>`).join("");
-  return `<details class="scr-panel"${lsGet("scr_panel_open", true) ? " open" : ""}>
+  // Mobil standardmäßig eingeklappt (Ergebnisse sonst weit unten), danach gemerkt.
+  const panelOpen = lsGet("scr_panel_open", !window.matchMedia("(max-width: 700px)").matches);
+  return `<details class="scr-panel"${panelOpen ? " open" : ""}>
       <summary>${de ? "Filter" : "Filters"} <span class="lead-dim">· ${_scrGroups.length} ${de ? "Gruppen" : "groups"}</span></summary>
       <div class="scr-tpl">
         <select data-scr="tpl"><option value="">${de ? "Vorlage wählen…" : "Choose template…"}</option>
