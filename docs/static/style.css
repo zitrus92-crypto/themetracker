@@ -1158,3 +1158,23 @@ details.wp-details { margin-bottom: 18px; }
    Klasse setzt app.js (kein :has nötig). */
 .scr-layout.scr-layout--collapsed { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .scr-layout--collapsed .scr-side { position: static; max-height: none; overflow: visible; }
+
+/* Einheitlich dunkle Bedienelemente: native Scrollbars und Auswahllisten im Dark-Theme */
+:root { color-scheme: dark; }
+.scr-side, .scr-table-wrap, .scr-results { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.scr-side::-webkit-scrollbar, .scr-table-wrap::-webkit-scrollbar { width: 8px; height: 8px; }
+.scr-side::-webkit-scrollbar-track, .scr-table-wrap::-webkit-scrollbar-track { background: transparent; }
+.scr-side::-webkit-scrollbar-thumb, .scr-table-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+.scr-side::-webkit-scrollbar-thumb:hover, .scr-table-wrap::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+.scr-side::-webkit-scrollbar-corner, .scr-table-wrap::-webkit-scrollbar-corner { background: transparent; }
+/* Nähe zu MA: MA-Auswahl lesbar (EMA 21), Einheit wie die übrigen Auswahlfelder */
+.scr-near .scr-cmp { flex: 0 1 auto; }
+.scr-near .scr-cmp select { min-width: 74px; }
+.scr-near .scr-val { flex: 0 0 auto; }
+.scr-near .scr-val input { width: 36px; }
+.scr-near .scr-filter__label { flex: 0 0 auto; }
+.scr-unit {
+  background: var(--bg2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  padding: 2px 4px; font-size: 12px; font-weight: 600; height: 24px; cursor: pointer;
+}
+.scr-unit:focus { border-color: var(--accent); outline: none; }

@@ -4517,15 +4517,14 @@ function scrPanelHtml(de) {
       </header>
       ${g.filters.map((f, fi) => {
         const def = F[f.field];
-        return `<div class="scr-filter${f.on ? "" : " scr-filter--off"}">
+        return `<div class="scr-filter${def.kind === "near" ? " scr-near" : ""}${f.on ? "" : " scr-filter--off"}">
           <label class="scr-check"><input type="checkbox" data-scr="on" data-g="${gi}" data-f="${fi}"${f.on ? " checked" : ""}><span></span></label>
           ${def.kind === "near" ? `<span class="scr-filter__label">${de ? "Nähe zu" : "Near"}</span>
           <span class="scr-cmp">
             <select data-scr="cmpa" data-g="${gi}" data-f="${fi}" aria-label="MA">${_SCR.MA_OPTS.filter(([k]) => k !== "px").map(([k, l]) => `<option value="${k}"${k === f.a ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
           </span>
-          <span class="scr-op scr-op--static">≤</span>
-          <span class="scr-val"><input data-scr="val" data-g="${gi}" data-f="${fi}" value="${esc(String(f.value ?? ""))}" inputmode="decimal" aria-label="${de ? "Maximaler Abstand" : "Max distance"}"></span>
-          <select data-scr="nearunit" data-g="${gi}" data-f="${fi}" aria-label="${de ? "Einheit" : "Unit"}" title="${de ? "Abstand Kurs ↔ MA in % oder als Vielfaches der ADR %" : "Price-to-MA distance in % or as a multiple of ADR %"}">${_SCR.NEAR_UNITS.map(([k, l]) => `<option value="${k}"${k === f.unit ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+          <span class="scr-val" title="${de ? "Maximaler Abstand Kurs ↔ MA (≤)" : "Max price-to-MA distance (≤)"}"><em>≤</em><input data-scr="val" data-g="${gi}" data-f="${fi}" value="${esc(String(f.value ?? ""))}" inputmode="decimal" aria-label="${de ? "Maximaler Abstand" : "Max distance"}"></span>
+          <select class="scr-unit" data-scr="nearunit" data-g="${gi}" data-f="${fi}" aria-label="${de ? "Einheit" : "Unit"}" title="${de ? "Abstand Kurs ↔ MA in % oder als Vielfaches der ADR %" : "Price-to-MA distance in % or as a multiple of ADR %"}">${_SCR.NEAR_UNITS.map(([k, l]) => `<option value="${k}"${k === f.unit ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
           <button class="scr-x" data-scr="delfilter" data-g="${gi}" data-f="${fi}" title="${de ? "Filter entfernen" : "Remove filter"}">✕</button>
         </div>` : def.kind === "cmp" ? `<span class="scr-cmp">
             <select data-scr="cmpa" data-g="${gi}" data-f="${fi}" aria-label="MA A">${_SCR.MA_OPTS.map(([k, l]) => `<option value="${k}"${k === f.a ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
