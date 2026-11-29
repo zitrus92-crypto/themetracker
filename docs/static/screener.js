@@ -130,6 +130,32 @@ export function sortRows(rows, key, dir = "desc", tie = []) {
   });
 }
 
+// ── Mehrfach-Sortierung ────────────────────────────────────────────────────
+export const DEFAULT_SORT = [{ key: "as1m", dir: "desc" }, { key: "as3m", dir: "desc" }];
+const SORT_MAX = 4;
+const SORTABLE = (k) => k === "sym" || !!FIELDS[k];
+const defaultDir = (k) => (k === "sym" || FIELDS[k]?.kind === "text" ? "asc" : "desc");
+const flip = (d) => (d === "asc" ? "desc" : "asc");
+
+/** Klick (shift=false): Spalte allein, bzw. Richtung drehen, wenn sie schon
+ *  erste Stufe ist. Shift-Klick: Spalte als weitere Stufe anhängen bzw. die
+ *  Richtung einer vorhandenen Stufe drehen (max. 4 Stufen). */
+export function nextSort(cur, key, shift) {
+  const list = Array.isArray(cur) && cur.length ? cur : DEFAULT_SORT;
+  const i = list.findIndex((s) => s.key === key);
+  if (!shift) return [{ key, dir: i === 0 ? flip(list[0].dir) : defaultDir(key) }];
+  if (i >= 0) return list.map((s, j) => (j === i ? { key, dir: flip(s.dir) } : s));
+  return list.length >= SORT_MAX ? list : [...list, { key, dir: defaultDir(key) }];
+}
+
+/** Gespeicherte Sortierung prüfen (auch altes {key, dir}-Format). */
+export function sanitizeSort(v) {
+  const arr = Array.isArray(v) ? v : v && typeof v === "object" ? [v] : [];
+  const out = arr.filter((s) => s && SORTABLE(s.key)).slice(0, SORT_MAX)
+    .map((s) => ({ key: s.key, dir: s.dir === "asc" ? "asc" : "desc" }));
+  return out.length ? out : DEFAULT_SORT.map((s) => ({ ...s }));
+}
+
 /** TradingView-Import: eine Sektion, Ticker in Listenreihenfolge. */
 export function tvText(rows, tvOf = (s) => s.replace(/-/g, "."), title = "AS Rating") {
   if (!rows.length) return "";

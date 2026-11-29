@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   FIELDS, defaultGroups, sanitizeGroups, percentiles, buildRows, applyGroups, sortRows, tvText,
+  DEFAULT_SORT, nextSort, sanitizeSort,
 } from "./screener.js";
 
 const data = {
@@ -95,4 +96,32 @@ test("sortRows: zweistufig – bei Gleichstand entscheidet der Folgeschlüssel",
   ];
   assert.deepEqual(sortRows(rows, "as1m", "desc", [["as3m", "desc"]]).map((r) => r.sym), ["C", "B", "A", "D"]);
   assert.deepEqual(sortRows(rows, "as1m", "asc", [["as3m", "desc"]]).map((r) => r.sym), ["B", "A", "C", "D"]);
+});
+
+
+test("nextSort: Klick setzt/dreht, Shift-Klick hängt an/dreht Stufe", () => {
+  const d = DEFAULT_SORT;
+  assert.deepEqual(d, [{ key: "as1m", dir: "desc" }, { key: "as3m", dir: "desc" }]);
+  // Klick auf neue Spalte: nur diese, Text aufsteigend, Zahl absteigend
+  assert.deepEqual(nextSort(d, "rs", false), [{ key: "rs", dir: "desc" }]);
+  assert.deepEqual(nextSort(d, "ind", false), [{ key: "ind", dir: "asc" }]);
+  // Klick auf die einzige Spalte: Richtung drehen
+  assert.deepEqual(nextSort([{ key: "rs", dir: "desc" }], "rs", false), [{ key: "rs", dir: "asc" }]);
+  // Klick auf erste Stufe einer Mehrfach-Sortierung: auf diese reduzieren, Richtung drehen
+  assert.deepEqual(nextSort(d, "as1m", false), [{ key: "as1m", dir: "asc" }]);
+  // Shift: anhängen
+  assert.deepEqual(nextSort(d, "rs", true), [...d, { key: "rs", dir: "desc" }]);
+  // Shift auf vorhandene Stufe: nur deren Richtung drehen
+  assert.deepEqual(nextSort(d, "as3m", true), [d[0], { key: "as3m", dir: "asc" }]);
+  // höchstens 4 Stufen
+  const four = nextSort(nextSort(d, "rs", true), "adr", true);
+  assert.equal(nextSort(four, "atr", true).length, 4);
+});
+
+test("sanitizeSort: Müll -> Standard, altes Einzelformat wird übernommen", () => {
+  assert.deepEqual(sanitizeSort(null), DEFAULT_SORT);
+  assert.deepEqual(sanitizeSort([{ key: "nope", dir: "x" }]), DEFAULT_SORT);
+  assert.deepEqual(sanitizeSort({ key: "rs", dir: "asc" }), [{ key: "rs", dir: "asc" }]);
+  assert.deepEqual(sanitizeSort([{ key: "sym", dir: "asc" }, { key: "rs", dir: "zz" }]),
+    [{ key: "sym", dir: "asc" }, { key: "rs", dir: "desc" }]);
 });

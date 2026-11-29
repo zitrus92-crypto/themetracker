@@ -4456,9 +4456,9 @@ let _scrData = null, _scrFailed = false;
 let _scrRows = null, _scrRowsSrc = null;
 let _scrLast = [];             // gefilterte, sortierte Zeilen (Export)
 // sort: neuer Schlüssel (2026-11-29), damit alle mit AS 1M -> AS 3M starten.
-const SCR_LS = { groups: "scr_groups", templates: "scr_templates", sort: "scr_sort2", tpl: "scr_tpl" };
-// Folgeschlüssel bei Gleichstand: AS 1M, dann AS 3M (ohne die Primärspalte).
-const SCR_TIE = [["as1m", "desc"], ["as3m", "desc"]];
+const SCR_LS = { groups: "scr_groups", templates: "scr_templates", sort: "scr_sort3", tpl: "scr_tpl" };
+const scrColLabel = (k) => SCR_COLS.find(([c]) => c === k)?.[1] ?? _SCR.FIELDS[k]?.label ?? k;
+const scrArrow = (d) => (d === "asc" ? "▲" : "▼");
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* Storage blockiert */ } };
 let _scrGroups = null;
@@ -4547,12 +4547,27 @@ function scrResultsHtml(de) {
   for (const c of Object.values(_leadersCons?.themes || {}))
     for (const tv of c.tickers || []) if (tv.includes(":")) exch.set(tv.split(":").pop().replace(/\./g, "-").toUpperCase(), tv);
   const tvOf = (s) => exch.get(s.toUpperCase()) ?? s.replace(/-/g, ".");
-  const rows = _SCR.sortRows(_SCR.applyGroups(_scrRows, _scrGroups), _scrSort.key, _scrSort.dir, SCR_TIE);
-  const tieTxt = SCR_TIE.filter(([k]) => k !== _scrSort.key).map(([k]) => _SCR.FIELDS[k].label).join(", ");
+  const [s0, ...sRest] = _scrSort;
+  const rows = _SCR.sortRows(_SCR.applyGroups(_scrRows, _scrGroups), s0.key, s0.dir, sRest.map((x) => [x.key, x.dir]));
+  const multi = _scrSort.length > 1;
+  const isDefault = JSON.stringify(_scrSort) === JSON.stringify(_SCR.DEFAULT_SORT);
+  const sortTxt = _scrSort.map((x) => `${esc(scrColLabel(x.key))} ${scrArrow(x.dir)}`).join(de ? ", dann " : ", then ");
+  // Mobil (kein Shift): zwei Auswahlfelder für Stufe 1 und 2.
+  const colOpts = (cur, withNone) => (withNone ? `<option value="">—</option>` : "")
+    + SCR_COLS.map(([k, l]) => `<option value="${k}"${k === cur ? " selected" : ""}>${esc(l)}</option>`).join("");
+  const sortBar = `<div class="scr-sortbar">
+      <span class="xaxis-toggle-label">${de ? "Sortierung" : "Sort"}</span>
+      <select data-scrsortsel="0">${colOpts(_scrSort[0]?.key, false)}</select>
+      <button class="scr-op" data-scrsortdir="0">${scrArrow(_scrSort[0]?.dir)}</button>
+      <span class="lead-dim">${de ? "dann" : "then"}</span>
+      <select data-scrsortsel="1">${colOpts(_scrSort[1]?.key, true)}</select>
+      ${_scrSort[1] ? `<button class="scr-op" data-scrsortdir="1">${scrArrow(_scrSort[1].dir)}</button>` : ""}
+    </div>`;
   _scrLast = rows.map((r) => ({ ...r, tv: tvOf(r.sym) }));
   const head = SCR_COLS.map(([k, l]) => {
-    const on = _scrSort.key === k;
-    return `<th class="scr-th${on ? " scr-th--on" : ""}${k === "sym" || k === "ind" ? " scr-th--l" : ""}" data-scrsort="${k}">${esc(l)}${on ? (_scrSort.dir === "asc" ? " ▲" : " ▼") : ""}</th>`;
+    const i = _scrSort.findIndex((x) => x.key === k);
+    const tip = de ? "Klick: nach dieser Spalte sortieren · Shift+Klick: als weitere Sortierstufe anhängen" : "Click: sort by this column · Shift+click: add as further sort level";
+    return `<th class="scr-th${i >= 0 ? " scr-th--on" : ""}${k === "sym" || k === "ind" ? " scr-th--l" : ""}" data-scrsort="${k}" title="${tip}">${esc(l)}${i >= 0 ? ` ${multi ? `<sup class="scr-lvl">${i + 1}</sup>` : ""}${scrArrow(_scrSort[i].dir)}` : ""}</th>`;
   }).join("");
   const body = _scrLast.map((r) => {
     const rs = ipRsAttrs(r.sym, v);
@@ -4568,7 +4583,7 @@ function scrResultsHtml(de) {
           extra: `AS 3M ${r.as3m ?? "—"} · ${r.ind ? esc(r.ind) : ""}` })), v)
       : `<div class="table-scroll scr-table-wrap"><table class="lead-table scr-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   return `<div class="scr-results__head">
-      <div class="scr-count"><b>${_scrLast.length}</b> <span class="lead-dim">${de ? "Treffer von" : "matches of"} ${_scrRows.length} · ${de ? "Sortierung" : "sorted by"} ${esc(SCR_COLS.find(([k]) => k === _scrSort.key)?.[1] ?? _scrSort.key)}${tieTxt ? `, ${de ? "dann" : "then"} ${esc(tieTxt)}` : ""}${scrNoCap() ? ` · ${de ? `Market Cap fehlt für ${scrNoCap()} Aktien (fallen bei Market-Cap-Filtern durch)` : `market cap missing for ${scrNoCap()} stocks (fail market-cap filters)`}` : ""}</span></div>
+      <div class="scr-count"><b>${_scrLast.length}</b> <span class="lead-dim">${de ? "Treffer von" : "matches of"} ${_scrRows.length} · ${de ? "Sortierung" : "sorted by"} ${sortTxt}${isDefault ? "" : ` <button class="scr-sortreset" data-scrsortreset title="${de ? "Sortierung zurücksetzen (AS 1M, dann AS 3M)" : "Reset sort (AS 1M, then AS 3M)"}">✕</button>`}${scrNoCap() ? ` · ${de ? `Market Cap fehlt für ${scrNoCap()} Aktien (fallen bei Market-Cap-Filtern durch)` : `market cap missing for ${scrNoCap()} stocks (fail market-cap filters)`}` : ""}</span></div>
       <span class="scr-viewseg" role="group" aria-label="${de ? "Ansicht" : "View"}">
         <button class="${v.charts ? "" : "on"}" data-ipv="charts" data-val="0">☰ ${de ? "Liste" : "List"}</button>
         <button class="${v.charts ? "on" : ""}" data-ipv="charts" data-val="1">▦ Charts</button>
@@ -4578,6 +4593,7 @@ function scrResultsHtml(de) {
         <button class="top20-btn scr-copy-btn">⧉ ${de ? "Kopieren" : "Copy"}</button>
       </span>
     </div>
+    ${v.charts ? "" : sortBar}
     ${ipViewBarHtml(v, de, "", { viewToggle: false })}
     ${content}`;
 }
@@ -4607,7 +4623,7 @@ async function renderScrTab() {
   if (_inPlaySub !== "as") return;
   if (_scrRowsSrc !== _scrData) { _scrRows = _SCR.buildRows(_scrData, rsOfSym); _scrRowsSrc = _scrData; }
   if (!_scrGroups) _scrGroups = _SCR.sanitizeGroups(lsGet(SCR_LS.groups, null));
-  if (!_scrSort) { const s = lsGet(SCR_LS.sort, null); _scrSort = s && _SCR.FIELDS[s.key] || s?.key === "sym" ? s : { key: "as1m", dir: "desc" }; }
+  if (!_scrSort) _scrSort = _SCR.sanitizeSort(lsGet(SCR_LS.sort, null));
 
   box.innerHTML = `<div class="heading-group"><h2>&#128202; In Play · AS Rating</h2></div>
     <p class="picks-subtitle">${de
@@ -4633,12 +4649,22 @@ function scrRefreshResults(box, de) {
 function wireScrResults(box, de) {
   const res = box.querySelector(".scr-results");
   wireIpView(res, () => scrRefreshResults(box, de));
-  res.querySelectorAll("[data-scrsort]").forEach((th) => th.onclick = () => {
-    const k = th.dataset.scrsort;
-    _scrSort = _scrSort.key === k ? { key: k, dir: _scrSort.dir === "desc" ? "asc" : "desc" }
-      : { key: k, dir: k === "sym" || k === "ind" ? "asc" : "desc" };
-    lsSet(SCR_LS.sort, _scrSort);
-    scrRefreshResults(box, de);
+  const setSort = (next) => { _scrSort = _SCR.sanitizeSort(next); lsSet(SCR_LS.sort, _scrSort); scrRefreshResults(box, de); };
+  res.querySelectorAll("[data-scrsort]").forEach((th) => {
+    th.onmousedown = (e) => { if (e.shiftKey) e.preventDefault(); };   // kein Text markieren bei Shift+Klick
+    th.onclick = (e) => setSort(_SCR.nextSort(_scrSort, th.dataset.scrsort, e.shiftKey));
+  });
+  res.querySelector("[data-scrsortreset]")?.addEventListener("click", () => setSort(null));
+  res.querySelectorAll("[data-scrsortsel]").forEach((sel) => sel.onchange = () => {
+    const lvl = +sel.dataset.scrsortsel, k = sel.value;
+    const next = _scrSort.slice(0, 2).map((x) => ({ ...x }));
+    if (lvl === 1 && !k) next.length = 1;
+    else next[lvl] = { key: k, dir: next[lvl]?.key === k ? next[lvl].dir : (k === "sym" || k === "ind" ? "asc" : "desc") };
+    setSort(next.filter((x, i) => x && (i === 0 || x.key !== next[0].key)));
+  });
+  res.querySelectorAll("[data-scrsortdir]").forEach((b) => b.onclick = () => {
+    const lvl = +b.dataset.scrsortdir;
+    setSort(_scrSort.map((x, i) => (i === lvl ? { ...x, dir: x.dir === "asc" ? "desc" : "asc" } : x)));
   });
   const txtBtn = res.querySelector(".scr-txt-btn"), copyBtn = res.querySelector(".scr-copy-btn");
   txtBtn.onclick = () => scrExport(txtBtn, "txt");

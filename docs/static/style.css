@@ -1107,3 +1107,17 @@ details.wp-details { margin-bottom: 18px; }
   header { position: static; }
   .fetch-time { font-size: 11px; }
 }
+/* AS Rating: Mehrfach-Sortierung */
+.scr-lvl { font-size: 9.5px; color: var(--accent); margin-right: 1px; }
+.scr-th { user-select: none; }
+.scr-sortreset {
+  border: 1px solid var(--border); background: var(--bg3); color: var(--text-dim); border-radius: 6px;
+  font-size: 10.5px; padding: 0 5px; margin-left: 4px; cursor: pointer; line-height: 16px;
+}
+.scr-sortreset:hover { color: var(--red-2); border-color: var(--red-2); }
+.scr-sortbar { display: none; align-items: center; gap: 6px; flex-wrap: wrap; margin: 4px 0 8px; font-size: 12.5px; }
+.scr-sortbar select {
+  background: var(--bg3); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 6px; font-size: 12.5px; max-width: 130px;
+}
+@media (max-width: 700px) { .scr-sortbar { display: flex; } }
