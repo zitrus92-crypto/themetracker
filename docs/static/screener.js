@@ -44,6 +44,13 @@ export function defaultGroups() {
   ];
 }
 
+// Leere/ungültige Werte bleiben "" (inaktiv) – nie still zu 0 werden lassen.
+const numOrBlank = (v) => {
+  if (v === null || v === undefined || String(v).trim() === "") return "";
+  const x = Number(String(v).replace(",", "."));
+  return Number.isFinite(x) ? x : "";
+};
+
 /** Gespeicherten Stand prüfen; Unbekanntes fliegt raus, leer -> Vorlage. */
 export function sanitizeGroups(g) {
   if (!Array.isArray(g)) return defaultGroups();
@@ -52,7 +59,7 @@ export function sanitizeGroups(g) {
     filters: x.filters.filter((f) => f && FIELDS[f.field]).map((f) => ({
       field: f.field,
       op: FIELDS[f.field].kind === "text" ? "contains" : f.op === "<" ? "<" : ">",
-      value: FIELDS[f.field].kind === "text" ? String(f.value ?? "") : Number(f.value),
+      value: FIELDS[f.field].kind === "text" ? String(f.value ?? "") : numOrBlank(f.value),
       on: f.on !== false,
     })),
   }));

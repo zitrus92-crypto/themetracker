@@ -4455,6 +4455,11 @@ const SCR_LS = { groups: "scr_groups", templates: "scr_templates", sort: "scr_so
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* Storage blockiert */ } };
 let _scrGroups = null;
+// Vorlagen als Objekt ohne Prototyp (Name "__proto__" o. ä. unkritisch); Müll -> leer.
+function scrTemplates() {
+  const t = lsGet(SCR_LS.templates, {});
+  return Object.assign(Object.create(null), t && typeof t === "object" && !Array.isArray(t) ? t : {});
+}
 let _scrSort = null;
 
 const SCR_COLS = [
@@ -4478,7 +4483,7 @@ function scrFmt(key, v) {
 
 function scrPanelHtml(de) {
   const F = _SCR.FIELDS;
-  const tpls = lsGet(SCR_LS.templates, {});
+  const tpls = scrTemplates();
   const cur = lsGet(SCR_LS.tpl, "");
   const fieldOpts = Object.entries(F).map(([k, f]) => `<option value="${k}">${esc(f.label)}</option>`).join("");
   const groups = _scrGroups.map((g, gi) => `
@@ -4507,7 +4512,7 @@ function scrPanelHtml(de) {
       }).join("")}
       <select class="scr-add" data-scr="addfilter" data-g="${gi}"><option value="">+ Filter</option>${fieldOpts}</select>
     </section>`).join("");
-  return `<details class="scr-panel" open>
+  return `<details class="scr-panel"${lsGet("scr_panel_open", true) ? " open" : ""}>
       <summary>${de ? "Filter" : "Filters"} <span class="lead-dim">· ${_scrGroups.length} ${de ? "Gruppen" : "groups"}</span></summary>
       <div class="scr-tpl">
         <select data-scr="tpl"><option value="">${de ? "Vorlage wählen…" : "Choose template…"}</option>
@@ -4519,6 +4524,12 @@ function scrPanelHtml(de) {
       ${groups}
       <button class="scr-addgroup" data-scr="addgroup">+ ${de ? "Gruppe" : "Group"}</button>
     </details>`;
+}
+
+let _scrNoCap = null, _scrNoCapSrc = null;
+function scrNoCap() {
+  if (_scrNoCapSrc !== _scrRows) { _scrNoCap = _scrRows.filter((r) => r.mcap == null).length; _scrNoCapSrc = _scrRows; }
+  return _scrNoCap;
 }
 
 function scrResultsHtml(de) {
@@ -4547,7 +4558,7 @@ function scrResultsHtml(de) {
           extra: `AS 3M ${r.as3m ?? "—"} · ${r.ind ? esc(r.ind) : ""}` })), v)
       : `<div class="table-scroll scr-table-wrap"><table class="lead-table scr-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   return `<div class="scr-results__head">
-      <div class="scr-count"><b>${_scrLast.length}</b> <span class="lead-dim">${de ? "Treffer von" : "matches of"} ${_scrRows.length}</span></div>
+      <div class="scr-count"><b>${_scrLast.length}</b> <span class="lead-dim">${de ? "Treffer von" : "matches of"} ${_scrRows.length}${scrNoCap() ? ` · ${de ? `Market Cap fehlt für ${scrNoCap()} Aktien (fallen bei Market-Cap-Filtern durch)` : `market cap missing for ${scrNoCap()} stocks (fail market-cap filters)`}` : ""}</span></div>
       <span class="lead-actions">
         <button class="top20-btn scr-txt-btn" title="${de ? "TradingView: Watchlist → Liste importieren" : "TradingView: watchlist → import list"}">⬇ .txt</button>
         <button class="top20-btn scr-copy-btn">⧉ ${de ? "Kopieren" : "Copy"}</button>
@@ -4620,8 +4631,11 @@ function wireScrResults(box, de) {
   copyBtn.onclick = () => scrExport(copyBtn, "copy");
 }
 
+let _scrTyping = null;
 function wireScr(box, de) {
   const side = box.querySelector(".scr-side");
+  const det = side.querySelector(".scr-panel");
+  det.ontoggle = () => lsSet("scr_panel_open", det.open);
   const rerenderAll = () => { scrSave(); renderScrTab(); };
   const at = (el) => [_scrGroups[+el.dataset.g], el.dataset.f !== undefined ? +el.dataset.f : null];
   side.querySelectorAll("[data-scr]").forEach((el) => {
@@ -4634,7 +4648,8 @@ function wireScr(box, de) {
         const raw = el.value.trim();
         g.filters[fi].value = def.kind === "text" ? raw : raw === "" ? "" : Number(raw.replace(",", "."));
         scrSave();
-        scrRefreshResults(box, de);
+        clearTimeout(_scrTyping);
+        _scrTyping = setTimeout(() => scrRefreshResults(box, de), 180);
       };
       return;
     }
@@ -4650,7 +4665,7 @@ function wireScr(box, de) {
     }
     if (kind === "tpl") {
       el.onchange = () => {
-        const tpls = lsGet(SCR_LS.templates, {});
+        const tpls = scrTemplates();
         lsSet(SCR_LS.tpl, el.value);
         if (el.value && tpls[el.value]) _scrGroups = _SCR.sanitizeGroups(tpls[el.value]);
         rerenderAll();
@@ -4668,7 +4683,8 @@ function wireScr(box, de) {
       else if (kind === "save") {
         const name = (prompt(de ? "Name der Vorlage:" : "Template name:", lsGet(SCR_LS.tpl, "") || "") || "").trim();
         if (!name) return;
-        const tpls = lsGet(SCR_LS.templates, {});
+        const tpls = scrTemplates();
+        if (tpls[name] && !confirm(de ? `Vorlage „${name}“ überschreiben?` : `Overwrite template "${name}"?`)) return;
         tpls[name] = _scrGroups;
         lsSet(SCR_LS.templates, tpls);
         lsSet(SCR_LS.tpl, name);
@@ -4676,7 +4692,7 @@ function wireScr(box, de) {
       } else if (kind === "deltpl") {
         const name = lsGet(SCR_LS.tpl, "");
         if (!name) return;
-        const tpls = lsGet(SCR_LS.templates, {});
+        const tpls = scrTemplates();
         delete tpls[name];
         lsSet(SCR_LS.templates, tpls);
         lsSet(SCR_LS.tpl, "");

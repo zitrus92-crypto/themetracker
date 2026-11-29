@@ -79,3 +79,11 @@ test("tvText", () => {
   assert.equal(tvText([]), "");
   assert.ok(FIELDS.as3m && FIELDS.mcap.scale === 1e9);
 });
+
+test("sanitizeGroups: leerer/ungültiger Wert bleibt leer (kein stiller > 0-Filter)", () => {
+  const g = sanitizeGroups([{ mode: "all", filters: [
+    { field: "p1w", op: ">", value: "" }, { field: "p1w", op: ">", value: null }, { field: "adr", op: ">", value: "abc" }] }]);
+  assert.deepEqual(g[0].filters.map((f) => f.value), ["", "", ""]);
+  const rows = buildRows(data);
+  assert.equal(applyGroups(rows, g).length, 4);
+});
