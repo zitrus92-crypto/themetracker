@@ -15,7 +15,7 @@ from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
 import scraper
-import leaders
+import theme_etfs
 import ticker_metrics
 from market_calendar import is_trading_day
 from scores import compute_scores
@@ -266,7 +266,7 @@ def main():
     # 2026-11-30 nur noch im privaten Repo trading-desk. Oeffentlich bleibt nur
     # die Themen-ETF-Datei; gleiche Post-Close-Kadenz, Idempotenz ueber ihr Datum.
     due3, why3 = setups_due(
-        datetime.now(timezone.utc), today, trading_day, leaders.load_existing_theme_etfs()
+        datetime.now(timezone.utc), today, trading_day, theme_etfs.load_existing()
     )
     if not (etf_payload and etf_payload.get("themes")):
         print("  SKIPPED theme_etfs (Theme-Daten fehlen)")
@@ -274,7 +274,7 @@ def main():
         print(f"  SKIPPED theme_etfs ({why3}) — letzter Stand bleibt liegen")
     else:
         try:
-            if leaders.write_theme_etfs(etf_payload["themes"]) is None:
+            if theme_etfs.write() is None:
                 print("  WARNING: theme_etfs.json nicht erstellt — alte Datei bleibt.")
         except Exception as e:
             print(f"  WARNING: theme_etfs nicht aktualisiert ({e}) — alte Datei bleibt.")
