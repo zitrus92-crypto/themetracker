@@ -4289,7 +4289,7 @@ const IPV_MAS = {
   d: [["ema", 8, "33D6FFDD"], ["ema", 20, "5BE37DDD"], ["ema", 50, "FF8F33DD"]],
   w: [["sma", 4, "FF5C5CDD"], ["sma", 10, "33AAFFDD"], ["sma", 30, "FFAA00DD"]],
 };
-const IPV_CHART = { w: 480, h: 250, rangeD: "m6", rangeW: "y2" };
+const IPV_CHART = { w: 640, h: 340, rangeD: "m6", rangeW: "y2" };
 
 function ipView() {
   const g = (k, d) => { const v = prefGet("ipv_" + k); return v === null || v === "" ? d : v; };

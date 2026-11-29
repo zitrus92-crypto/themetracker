@@ -1065,4 +1065,9 @@ details.wp-details { margin-bottom: 18px; }
   padding: 6px 14px; border-radius: 8px; cursor: pointer; transition: background .15s, color .15s;
 }
 .scr-viewseg button.on { background: var(--accent); color: #fff; }
-.scr-results .ip-charts { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
+.scr-results .ip-charts, .ip-charts {
+  /* höchstens 4 Charts pro Zeile, mindestens 340 px breit */
+  grid-template-columns: repeat(auto-fill, minmax(max(min(340px, 100%), calc((100% - 36px) / 4)), 1fr));
+}
+/* AS Rating: neben der Filterspalte höchstens 3 Charts pro Zeile */
+.scr-results .ip-charts { grid-template-columns: repeat(auto-fill, minmax(max(min(340px, 100%), calc((100% - 24px) / 3)), 1fr)); }
