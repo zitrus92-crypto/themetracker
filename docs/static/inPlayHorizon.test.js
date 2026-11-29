@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   HORIZONS, DEFAULTS, PCT_OPTIONS, parseNum, normSym, rankAndPct, buildHorizon,
-  tvText, clipboardText,
+  tvText, clipboardText, rsTier,
 } from "./inPlayHorizon.js";
 
 const M = 1e6;
@@ -122,7 +122,7 @@ test("buildHorizon: Aktienfilter und Sortierung nach $-Vol", () => {
   const out = buildHorizon(base({ industries, universe, pct: [50, 50] }));
   assert.equal(out.groups.length, 1);
   assert.deepEqual(out.groups[0].rows.map(r => r.sym), ["D", "E", "B"]);
-  assert.deepEqual(out.groups[0].rows[0], { sym: "D", tv: "D", dvol: 90 * M, atr: 5 });
+  assert.deepEqual(out.groups[0].rows[0], { sym: "D", tv: "D", dvol: 90 * M, atr: 5, rs: null });
 });
 
 test("buildHorizon: Themes, Dedupe über Symbol-Schreibweisen, Exchange", () => {
@@ -169,4 +169,27 @@ test("tvText / clipboardText", () => {
   assert.equal(clipboardText(groups), "NASDAQ:NVDA,AMD,PLTR");
   assert.equal(tvText([]), "");
   assert.equal(clipboardText([]), "");
+});
+
+
+test("rsTier: Farbstufen", () => {
+  assert.equal(rsTier(95), "90");
+  assert.equal(rsTier(90), "90");
+  assert.equal(rsTier(85), "80");
+  assert.equal(rsTier(70), "70");
+  assert.equal(rsTier(50), "50");
+  assert.equal(rsTier(49), "0");
+  assert.equal(rsTier(null), null);
+  assert.equal(rsTier(undefined), null);
+});
+
+test("buildHorizon: Sortierung in der Gruppe nach RS, ohne Rating ans Ende", () => {
+  const industries = { G: { perfs: { "1W": 9, "1M": 9 }, tickers: ["A", "B", "C"] }, H: { perfs: { "1W": 1, "1M": 1 }, tickers: [] } };
+  const universe = uni({ A: [90 * M, 6], B: [50 * M, 6], C: [70 * M, 6] });
+  const rs = { A: 60, B: 95 };
+  const out = buildHorizon(base({ industries, universe, pct: [50, 50], sortBy: "rs", rsOf: (s) => rs[s] ?? null }));
+  assert.deepEqual(out.groups[0].rows.map((r) => r.sym), ["B", "A", "C"]);
+  assert.equal(out.groups[0].rows[0].rs, 95);
+  const byVol = buildHorizon(base({ industries, universe, pct: [50, 50], rsOf: (s) => rs[s] ?? null }));
+  assert.deepEqual(byVol.groups[0].rows.map((r) => r.sym), ["A", "C", "B"]);
 });

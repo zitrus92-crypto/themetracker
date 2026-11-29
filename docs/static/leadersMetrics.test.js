@@ -4,7 +4,7 @@ import {
   retOver, smaLast, high52, isNewHigh, basketIndex, lastBasketLow, atrPct, adrPct,
   rvol, dollarVol, weightedRs, downDayStrength, rankChange, firstToHigh,
   computeLeaders, filterRows, orderThemes, tradingViewWatchlist,
-  rsUniverse, rsRating, tradePlan, businessDaysUntil, labFilter, markThemeClusters, triggerMetrics, watchlistFails, buildWatchlist, tradingViewFromWatchlist,
+  rsUniverse, rsRating, rsRatingMap, tradePlan, businessDaysUntil, labFilter, markThemeClusters, triggerMetrics, watchlistFails, buildWatchlist, tradingViewFromWatchlist,
   applyGroupRs, applyGroupState, rs3mUniverse,
   weekMonday, weekReference, diffWatchlist,
 } from "./leadersMetrics.js";
@@ -357,4 +357,17 @@ test("labFilter + markThemeClusters: Hinweis auf den ersten Namen im selben Them
   assert.deepEqual(list[1].cluster, { ticker: "A", theme: "Soft" });
   assert.deepEqual(list[2].cluster, { ticker: "B", theme: "Ecom" });
   assert.equal(list[3].cluster, null);   // Soft dort nur "neutral"
+});
+
+
+test("rsRatingMap: Rating je Ticker gegen das liquide Universum", () => {
+  const bars = { rs_universe: { fields: ["roc63", "roc126", "roc189", "roc252", "dvol50"], rows: {
+    A: [10, 10, 10, 10, 3e9], B: [0, 0, 0, 0, 2e9], C: [-10, -10, -10, -10, 1e9], D: [50, 50, 50, 50, 1],
+  } } };
+  const m = rsRatingMap(bars, 3);                // D (illiquide) zählt nicht ins Universum, bekommt aber ein Rating
+  assert.equal(m.get("A"), 99);
+  assert.equal(m.get("C"), 33);
+  assert.equal(m.get("D"), 99);
+  assert.equal(m.has("X"), false);
+  assert.equal(rsRatingMap(null).size, 0);
 });

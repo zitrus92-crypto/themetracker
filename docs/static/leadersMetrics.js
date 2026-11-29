@@ -187,6 +187,23 @@ export function rsUniverse(bars, n = LEADERS.RS_UNIVERSE_N, weights = LEADERS.RS
   return scores.length ? Float64Array.from(scores).sort() : null;
 }
 
+/** RS-Rating (1–99) fuer JEDEN Ticker aus bars.rs_universe, gemessen gegen
+ *  dasselbe liquide Universum wie rsUniverse(). Map sym -> rating. */
+export function rsRatingMap(bars, n = LEADERS.RS_UNIVERSE_N, weights = LEADERS.RS_WEIGHTS) {
+  const out = new Map();
+  const u = bars?.rs_universe;
+  const sorted = rsUniverse(bars, n, weights);
+  if (!u?.rows || !sorted) return out;
+  const idx = weights.map(({ bars: b }) => u.fields.indexOf(`roc${b}`));
+  for (const [sym, r] of Object.entries(u.rows)) {
+    if (idx.some((k) => !isNum(r[k]))) continue;
+    const score = weights.reduce((s, { w }, k) => s + w * r[idx[k]], 0);
+    const rt = rsRating(score, sorted);
+    if (rt !== null) out.set(sym, rt);
+  }
+  return out;
+}
+
 /** Sortierte 3M-Renditen (ROC63) desselben Universums wie rsUniverse() —
  *  Grundlage fuer das 3M-RS je Aktie (Gruppen-Rang der Performer Study). */
 export function rs3mUniverse(bars, n = LEADERS.RS_UNIVERSE_N, roc = LEADERS.GROUP_RS.BARS) {

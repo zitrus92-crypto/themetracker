@@ -16,6 +16,12 @@ export const PCT_OPTIONS = Array.from({ length: 10 }, (_, i) => 50 + 5 * i);
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
+/** Farbstufe für den RS-Rahmen: "90" | "80" | "70" | "50" | "0" | null (kein Rating). */
+export function rsTier(r) {
+  if (!isNum(r)) return null;
+  return r >= 90 ? "90" : r >= 80 ? "80" : r >= 70 ? "70" : r >= 50 ? "50" : "0";
+}
+
 /** Freitext -> Zahl ≥ 0; "2,5" = 2.5; sonst fallback. */
 export function parseNum(str, fallback) {
   if (str === null || str === undefined) return fallback;
@@ -64,7 +70,7 @@ function passing(groups, kind, [tfA, tfB], [pa, pb]) {
 export function buildHorizon({
   industries = {}, themes = {}, themeMembers = {}, universe, exchangeOf = () => null,
   horizon, pct = DEFAULTS.pct, minDvolM = DEFAULTS.minDvolM, minAtr = DEFAULTS.minAtr,
-  includeThemes = false,
+  includeThemes = false, sortBy = "dvol", rsOf = () => null,
 }) {
   const rows = universe?.rows;
   if (!rows) return { groups: [], missingData: true };
@@ -95,10 +101,12 @@ export function buildHorizon({
       const [dvol, atr] = u;
       if (!isNum(dvol) || !isNum(atr) || dvol < minDvol || atr < minAtr) continue;
       seen.add(sym);
-      list.push({ sym, tv: exchangeOf(sym) || sym.replace(/-/g, "."), dvol, atr });
+      list.push({ sym, tv: exchangeOf(sym) || sym.replace(/-/g, "."), dvol, atr, rs: rsOf(sym) ?? null });
     }
     if (!list.length) continue;
-    list.sort((a, b) => b.dvol - a.dvol);
+    // RS-Sortierung: ohne Rating ans Ende, Gleichstand nach $-Volumen.
+    const rsKey = (r) => (isNum(r.rs) ? r.rs : -1);
+    list.sort(sortBy === "rs" ? (a, b) => rsKey(b) - rsKey(a) || b.dvol - a.dvol : (a, b) => b.dvol - a.dvol);
     groups.push({ name: g.name, kind: g.kind, ranks: g.ranks, key: g.key, rows: list });
   }
   return { groups, missingData: false };
