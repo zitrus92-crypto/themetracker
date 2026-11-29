@@ -1,0 +1,81 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  FIELDS, defaultGroups, sanitizeGroups, percentiles, buildRows, applyGroups, sortRows, tvText,
+} from "./screener.js";
+
+const data = {
+  fields: ["px", "p1w", "p1m", "p3m", "p6m", "p12m", "dv20", "dv50", "d50", "d200", "s200", "adr", "atr", "dh", "mcap", "ind"],
+  rows: {
+    A: [10, 10, 10, 10, 10, 10, 60e6, 60e6, 5, 5, 1, 7, 7, -1, 2e9, "Gold"],
+    B: [10, 5, 5, 5, 5, 5, 60e6, 60e6, 5, -5, -1, 3, 3, -9, 2e9, "Software - Infrastructure"],
+    C: [10, 1, 1, 1, 1, 1, 40e6, 40e6, 5, 5, 1, 8, 8, -2, 0.5e9, "Gold"],
+    D: [10, null, null, null, null, null, 60e6, 60e6, null, null, null, 7, 7, null, null, "Gold"],
+  },
+};
+
+test("percentiles: 1–100, beste = 100, null bleibt null", () => {
+  const p = percentiles([1, 2, 3, 4]);
+  assert.equal(p(4), 100);
+  assert.equal(p(1), 25);
+  assert.equal(p(null), null);
+  assert.equal(percentiles([])(3), null);
+});
+
+test("buildRows: AS-Perzentile je Zeitraum und RS", () => {
+  const rows = buildRows(data, (s) => (s === "A" ? 92 : null));
+  const by = Object.fromEntries(rows.map((r) => [r.sym, r]));
+  assert.equal(by.A.as1w, 100);
+  assert.equal(by.C.as1w, 33);
+  assert.equal(by.D.as1w, null);
+  assert.equal(by.A.rs, 92);
+  assert.equal(by.B.ind, "Software - Infrastructure");
+});
+
+test("applyGroups: Deepvue-Vorlage (ALL/ANY, Gruppen mit Und verknüpft)", () => {
+  const rows = buildRows(data);
+  const out = applyGroups(rows, defaultGroups()).map((r) => r.sym);
+  // A: mcap 2 Mrd, $-Vol 60M, über SMA200, AS 100, ADR 7 -> ja
+  // B: unter SMA200 und fallend -> Gruppe 2 scheitert
+  // C: $-Vol 40M -> Gruppe 1 scheitert; D: keine Market Cap -> scheitert
+  assert.deepEqual(out, ["A"]);
+});
+
+test("applyGroups: abgehakte Filter und leere Gruppen zählen nicht; ANY vs ALL", () => {
+  const rows = buildRows(data);
+  const g = [{ mode: "all", filters: [{ field: "mcap", op: ">", value: 1, on: false }, { field: "adr", op: ">", value: 6, on: true }] },
+    { mode: "any", filters: [] }];
+  assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["A", "C", "D"]);
+  const anyG = [{ mode: "any", filters: [{ field: "adr", op: ">", value: 7.5, on: true }, { field: "p1w", op: "<", value: 6, on: true }] }];
+  assert.deepEqual(applyGroups(rows, anyG).map((r) => r.sym), ["B", "C"]);
+  const allG = [{ mode: "all", filters: anyG[0].filters }];
+  assert.deepEqual(applyGroups(rows, allG).map((r) => r.sym), ["C"]);
+});
+
+test("applyGroups: Textfilter Industry und leerer Wert", () => {
+  const rows = buildRows(data);
+  const g = [{ mode: "all", filters: [{ field: "ind", op: "contains", value: "gold", on: true }] }];
+  assert.deepEqual(applyGroups(rows, g).map((r) => r.sym), ["A", "C", "D"]);
+  const empty = [{ mode: "all", filters: [{ field: "adr", op: ">", value: "", on: true }] }];
+  assert.equal(applyGroups(rows, empty).length, 4);
+});
+
+test("sanitizeGroups: Müll raus, leer -> Vorlage", () => {
+  assert.deepEqual(sanitizeGroups(null), defaultGroups());
+  const g = sanitizeGroups([{ mode: "x", filters: [{ field: "nope" }, { field: "adr", op: "<", value: "5" }] }]);
+  assert.deepEqual(g, [{ mode: "all", filters: [{ field: "adr", op: "<", value: 5, on: true }] }]);
+});
+
+test("sortRows: absteigend, fehlende Werte ans Ende; Text", () => {
+  const rows = buildRows(data);
+  assert.deepEqual(sortRows(rows, "as1w").map((r) => r.sym), ["A", "B", "C", "D"]);
+  assert.deepEqual(sortRows(rows, "as1w", "asc").map((r) => r.sym), ["C", "B", "A", "D"]);
+  assert.equal(sortRows(rows, "ind", "asc")[0].ind, "Gold");
+});
+
+test("tvText", () => {
+  assert.equal(tvText([{ sym: "BRK-B" }, { sym: "A" }], (s) => (s === "A" ? "NYSE:A" : s.replace(/-/g, "."))),
+    "###AS Rating\nBRK.B\nNYSE:A\n");
+  assert.equal(tvText([]), "");
+  assert.ok(FIELDS.as3m && FIELDS.mcap.scale === 1e9);
+});

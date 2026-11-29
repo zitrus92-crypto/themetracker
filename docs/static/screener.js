@@ -1,0 +1,125 @@
+// Screener "AS Rating" (In Play): Filtergruppen im Deepvue-Stil.
+// AS = Absolute Strength: Perzentil (1–100) der reinen Kursperformance im
+// Zeitraum gegen alle Aktien des Universums, 100 = beste Performance.
+// Innerhalb einer Gruppe ALL (Und) oder ANY (Oder), zwischen Gruppen Und.
+// Reine Datenfunktionen ohne DOM. Daten: data/screener.json (screener_data.py).
+
+const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+
+/** Feldkatalog: key -> Anzeige + Eingabe-Skalierung (Wert im UI × scale = Rohwert). */
+export const FIELDS = {
+  mcap:  { label: "Market Cap",        unit: "Mrd $", scale: 1e9, kind: "num" },
+  dv20:  { label: "Ø $-Vol 20T",       unit: "Mio $", scale: 1e6, kind: "num" },
+  dv50:  { label: "Ø $-Vol 50T",       unit: "Mio $", scale: 1e6, kind: "num" },
+  px:    { label: "Kurs",              unit: "$",     scale: 1,   kind: "num" },
+  d50:   { label: "Kurs vs SMA 50",    unit: "%",     scale: 1,   kind: "num" },
+  d200:  { label: "Kurs vs SMA 200",   unit: "%",     scale: 1,   kind: "num" },
+  s200:  { label: "Steigung SMA 200",  unit: "%",     scale: 1,   kind: "num" },
+  as1w:  { label: "AS 1W",             unit: "",      scale: 1,   kind: "num" },
+  as1m:  { label: "AS 1M",             unit: "",      scale: 1,   kind: "num" },
+  as3m:  { label: "AS 3M",             unit: "",      scale: 1,   kind: "num" },
+  as6m:  { label: "AS 6M",             unit: "",      scale: 1,   kind: "num" },
+  as12m: { label: "AS 12M",            unit: "",      scale: 1,   kind: "num" },
+  rs:    { label: "RS-Rating",         unit: "",      scale: 1,   kind: "num" },
+  p1w:   { label: "Perf. 1W",          unit: "%",     scale: 1,   kind: "num" },
+  p1m:   { label: "Perf. 1M",          unit: "%",     scale: 1,   kind: "num" },
+  p3m:   { label: "Perf. 3M",          unit: "%",     scale: 1,   kind: "num" },
+  p6m:   { label: "Perf. 6M",          unit: "%",     scale: 1,   kind: "num" },
+  adr:   { label: "ADR % 20T",         unit: "%",     scale: 1,   kind: "num" },
+  atr:   { label: "ATR % 14T",         unit: "%",     scale: 1,   kind: "num" },
+  dh:    { label: "Abstand 52W-Hoch",  unit: "%",     scale: 1,   kind: "num" },
+  ind:   { label: "Industry",          unit: "",      scale: 1,   kind: "text" },
+};
+
+const AS_FROM = { as1w: "p1w", as1m: "p1m", as3m: "p3m", as6m: "p6m", as12m: "p12m" };
+
+/** Deepvue-Vorlage aus dem Screenshot ("Include Type: Stocks" ist durch das Universum erfüllt). */
+export function defaultGroups() {
+  const f = (field, op, value) => ({ field, op, value, on: true });
+  return [
+    { mode: "all", filters: [f("mcap", ">", 1), f("dv20", ">", 50)] },
+    { mode: "any", filters: [f("d200", ">", 0), f("s200", ">", 0)] },
+    { mode: "any", filters: [f("as1w", ">", 85), f("as1m", ">", 85), f("as3m", ">", 85), f("as6m", ">", 85)] },
+    { mode: "any", filters: [f("adr", ">", 6), f("atr", ">", 6)] },
+  ];
+}
+
+/** Gespeicherten Stand prüfen; Unbekanntes fliegt raus, leer -> Vorlage. */
+export function sanitizeGroups(g) {
+  if (!Array.isArray(g)) return defaultGroups();
+  const out = g.filter((x) => x && Array.isArray(x.filters)).map((x) => ({
+    mode: x.mode === "any" ? "any" : "all",
+    filters: x.filters.filter((f) => f && FIELDS[f.field]).map((f) => ({
+      field: f.field,
+      op: FIELDS[f.field].kind === "text" ? "contains" : f.op === "<" ? "<" : ">",
+      value: FIELDS[f.field].kind === "text" ? String(f.value ?? "") : Number(f.value),
+      on: f.on !== false,
+    })),
+  }));
+  return out.length ? out : defaultGroups();
+}
+
+/** Perzentil 1–100 je Wert (Anteil des Universums mit Wert <= x). */
+export function percentiles(values) {
+  const sorted = values.filter(isNum).sort((a, b) => a - b);
+  const n = sorted.length;
+  return (x) => {
+    if (!isNum(x) || !n) return null;
+    let lo = 0, hi = n;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (sorted[m] <= x) lo = m + 1; else hi = m; }
+    return Math.max(1, Math.round((100 * lo) / n));
+  };
+}
+
+/** screener.json -> Zeilenobjekte inkl. AS-Perzentile und RS. rsOf(sym) optional. */
+export function buildRows(data, rsOf = () => null) {
+  const fields = data?.fields || [];
+  const rows = Object.entries(data?.rows || {}).map(([sym, arr]) => {
+    const r = { sym };
+    fields.forEach((f, i) => { r[f] = arr[i] ?? null; });
+    return r;
+  });
+  for (const [as, p] of Object.entries(AS_FROM)) {
+    const pct = percentiles(rows.map((r) => r[p]));
+    for (const r of rows) r[as] = pct(r[p]);
+  }
+  for (const r of rows) r.rs = rsOf(r.sym) ?? null;
+  return rows;
+}
+
+function passes(row, f) {
+  const def = FIELDS[f.field];
+  const v = row[f.field];
+  if (def.kind === "text") return v != null && String(v).toLowerCase().includes(String(f.value).toLowerCase());
+  if (!isNum(v)) return false;
+  const t = Number(f.value) * def.scale;
+  return f.op === "<" ? v < t : v > t;
+}
+
+const active = (f) => f.on && FIELDS[f.field]
+  && (FIELDS[f.field].kind === "text" ? String(f.value ?? "").trim() !== "" : isNum(Number(f.value)) && String(f.value).trim() !== "");
+
+/** Zeilen, die alle Gruppen bestehen (Gruppe ohne aktive Filter = bestanden). */
+export function applyGroups(rows, groups) {
+  const gs = groups.map((g) => ({ mode: g.mode, fs: g.filters.filter(active) })).filter((g) => g.fs.length);
+  return rows.filter((r) => gs.every((g) =>
+    g.mode === "any" ? g.fs.some((f) => passes(r, f)) : g.fs.every((f) => passes(r, f))));
+}
+
+/** Sortierung; fehlende Werte immer ans Ende. */
+export function sortRows(rows, key, dir = "desc") {
+  const s = dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = a[key], y = b[key];
+    const nx = x == null, ny = y == null;
+    if (nx || ny) return nx - ny;
+    if (typeof x === "string") return s * x.localeCompare(y);
+    return s * (x - y) || a.sym.localeCompare(b.sym);
+  });
+}
+
+/** TradingView-Import: eine Sektion, Ticker in Listenreihenfolge. */
+export function tvText(rows, tvOf = (s) => s.replace(/-/g, "."), title = "AS Rating") {
+  if (!rows.length) return "";
+  return [`###${title}`, ...rows.map((r) => tvOf(r.sym))].join("\n") + "\n";
+}
