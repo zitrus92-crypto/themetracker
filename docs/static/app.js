@@ -4493,8 +4493,8 @@ function scrPanelHtml(de) {
         <span class="scr-grip" aria-hidden="true">⠿</span>
         <span class="scr-group__title">${de ? "Gruppe" : "Group"} ${gi + 1}</span>
         <span class="scr-pill" role="group">
-          <button class="${g.mode === "all" ? "on" : ""}" data-scr="mode" data-g="${gi}" data-val="all" title="${de ? "Alle Filter müssen zutreffen (Und)" : "All filters must match (AND)"}">ALL</button>
-          <button class="${g.mode === "any" ? "on" : ""}" data-scr="mode" data-g="${gi}" data-val="any" title="${de ? "Mindestens ein Filter muss zutreffen (Oder)" : "At least one filter must match (OR)"}">ANY</button>
+          <button class="${g.mode === "all" ? "on" : ""}" data-scr="mode" data-g="${gi}" data-val="all" title="${de ? "Alle Filter müssen zutreffen (Und)" : "All filters must match (AND)"}">AND</button>
+          <button class="${g.mode === "any" ? "on" : ""}" data-scr="mode" data-g="${gi}" data-val="any" title="${de ? "Mindestens ein Filter muss zutreffen (Oder)" : "At least one filter must match (OR)"}">OR</button>
         </span>
         <button class="scr-x" data-scr="delgroup" data-g="${gi}" title="${de ? "Gruppe löschen" : "Delete group"}">✕</button>
       </header>
@@ -4601,8 +4601,8 @@ async function renderScrTab() {
 
   box.innerHTML = `<div class="heading-group"><h2>&#128202; In Play · AS Rating</h2></div>
     <p class="picks-subtitle">${de
-      ? `Screener im Deepvue-Stil. <b>AS</b> = Absolute Strength: Perzentil (1–100) der reinen Kursperformance im Zeitraum gegen alle ${_scrRows.length} Aktien des Universums, 100 = beste. Innerhalb einer Gruppe <b>ALL</b> (Und) oder <b>ANY</b> (Oder), Gruppen untereinander Und. Market Cap = Aktienanzahl (Wochen-Cache) × Kurs.`
-      : `Deepvue-style screener. <b>AS</b> = absolute strength: percentile (1–100) of raw price performance over the period against all ${_scrRows.length} stocks of the universe, 100 = best. Within a group <b>ALL</b> (AND) or <b>ANY</b> (OR), groups combined with AND. Market cap = shares (weekly cache) × price.`}
+      ? `Screener im Deepvue-Stil. <b>AS</b> = Absolute Strength: Perzentil (1–100) der reinen Kursperformance im Zeitraum gegen alle ${_scrRows.length} Aktien des Universums, 100 = beste. Innerhalb einer Gruppe <b>AND</b> (alle Filter) oder <b>OR</b> (mindestens einer), Gruppen untereinander Und. Market Cap = Aktienanzahl (Wochen-Cache) × Kurs.`
+      : `Deepvue-style screener. <b>AS</b> = absolute strength: percentile (1–100) of raw price performance over the period against all ${_scrRows.length} stocks of the universe, 100 = best. Within a group <b>AND</b> (all filters) or <b>OR</b> (at least one), groups combined with AND. Market cap = shares (weekly cache) × price.`}
       <span class="lead-dim">${de ? "Stand" : "As of"} ${esc(_scrData.data_date)}</span></p>
     <div class="scr-layout">
       <aside class="scr-side">${scrPanelHtml(de)}</aside>
