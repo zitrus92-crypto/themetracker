@@ -29,7 +29,6 @@ DATA_PATHS=(
   docs/etf_perf.json
   docs/history.json
   docs/regime.json
-  docs/setups.json
   docs/tickers.json
   docs/snapshots
   docs/data

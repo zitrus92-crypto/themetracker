@@ -6,7 +6,6 @@ Fetches Finviz industry data AND Finviz thematic map data in parallel, writes:
   docs/etf_perf.json    — ETF performance snapshot (ETFs tab)
   docs/history.json     — compact daily history (Movers tab)
   docs/regime.json      — daily Regime-Gate states (header badge)
-  docs/setups.json      — Einzelaktien-Setups der stärksten Gruppen (Experimental-Tab)
   docs/tickers.json     — Einzelaktien-Bubble-Chart der stärksten Gruppen (Tickers-Tab)
   docs/data/theme_etfs.json — Themen-ETFs-Tab
 """
@@ -17,7 +16,6 @@ from datetime import date, datetime, timedelta, timezone
 
 import scraper
 import leaders
-import setups
 import ticker_metrics
 from market_calendar import is_trading_day
 from scores import compute_scores
@@ -87,18 +85,6 @@ def setups_due(now_utc: datetime, today: str, trading_day: bool, existing: dict 
     if now_utc.hour * 60 + now_utc.minute < SETUPS_AFTER_UTC_MINUTE:
         return False, "vor US-Close"
     return True, ""
-
-
-def _load_existing_setups() -> dict | None:
-    """Letzten setups.json-Stand lesen; unlesbar = wie nicht vorhanden."""
-    path = DOCS / "setups.json"
-    if not path.exists():
-        return None
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception as e:
-        print(f"  WARNING: setups.json nicht lesbar ({e}) — wird neu gerechnet.")
-        return None
 
 
 def _load_existing_tickers() -> dict | None:
@@ -250,32 +236,6 @@ def main():
         print(f"  Saved etf_perf.json ({len(etf_perf_payload)} ETFs)")
     else:
         print("  SKIPPED etf_perf.json (fetch failed)")
-
-    # ── Write setups.json (Experimental — Stufe 1) ────────────────────────────
-    # Universum sind die stärksten Themes (Top 5 je 1W/1M/3M), deshalb erst hier.
-    # Scheitert der Lauf, bleibt die letzte gute Datei liegen — der Tab zeigt
-    # dann den alten Stand mit seinem eigenen Zeitstempel.
-    due, why = setups_due(
-        datetime.now(timezone.utc), today, trading_day, _load_existing_setups()
-    )
-    if not (etf_payload and etf_payload.get("themes")):
-        print("  SKIPPED setups.json (Theme-Daten fehlen)")
-    elif not due:
-        print(f"  SKIPPED setups.json ({why}) — letzter Stand bleibt liegen")
-    else:
-        try:
-            setups_payload = setups.build_setups(etf_payload["themes"])
-            # encoding explizit: ensure_ascii=False schreibt Umlaute/Gedankenstriche
-            # als UTF-8-Bytes, write_text nimmt sonst das Locale (auf Windows cp1252).
-            (DOCS / "setups.json").write_text(
-                json.dumps(setups_payload, ensure_ascii=False, separators=(",", ":")),
-                encoding="utf-8",
-            )
-            c = setups_payload["counts"]
-            print(f"  Saved setups.json (READY {c['READY']} · BREAKOUT {c['BREAKOUT']} · "
-                  f"WATCH {c['WATCH']} · EXTENDED {c['EXTENDED']})")
-        except Exception as e:
-            print(f"  WARNING: setups.json nicht aktualisiert ({e}) — alte Datei bleibt.")
 
     # ── Write tickers.json (Tickers-Tab) ──────────────────────────────────────
     # Universum sind die staerksten Industries UND Themes (1W∩1M-Top-30%),
