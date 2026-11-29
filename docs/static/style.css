@@ -1132,3 +1132,7 @@ details.wp-details { margin-bottom: 18px; }
   display: inline-block; margin-left: 6px; font-size: 10px; font-weight: 700; padding: 1px 6px;
   border-radius: 999px; background: #7c3aed22; color: #c4b5fd; border: 1px solid #7c3aed66; white-space: nowrap;
 }
+/* Platz für den IPO-Schalter: Filterspalte etwas breiter, Wertfeld schmaler */
+@media (min-width: 901px) { .scr-layout { grid-template-columns: 380px minmax(0, 1fr); } }
+.scr-val input { width: 50px; }
+.scr-filter { gap: 6px; }
