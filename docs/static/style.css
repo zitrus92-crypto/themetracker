@@ -1058,3 +1058,11 @@ details.wp-details { margin-bottom: 18px; }
   .scr-layout { grid-template-columns: 1fr; }
   .scr-side { position: static; max-height: none; overflow: visible; }
 }
+/* AS Rating: prominenter Listen/Chart-Umschalter, dichteres Chart-Raster */
+.scr-viewseg { display: inline-flex; background: var(--bg2); border: 1px solid var(--border); border-radius: 10px; padding: 3px; margin-left: auto; }
+.scr-viewseg button {
+  border: 0; background: transparent; color: var(--text-dim); font-weight: 700; font-size: 13px;
+  padding: 6px 14px; border-radius: 8px; cursor: pointer; transition: background .15s, color .15s;
+}
+.scr-viewseg button.on { background: var(--accent); color: #fff; }
+.scr-results .ip-charts { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }

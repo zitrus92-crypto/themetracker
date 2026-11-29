@@ -4315,14 +4315,14 @@ function ipRsAttrs(sym, v) {
   return { cls: tier ? ` ip-rs ip-rs--${tier}` : "", title: rs === null ? "RS —" : `RS ${rs}`, rs };
 }
 
-function ipViewBarHtml(v, de, extra = "") {
+function ipViewBarHtml(v, de, extra = "", { viewToggle = true } = {}) {
   const btn = (attr, val, on, label) => `<button class="xaxis-btn${on ? " active" : ""}" data-ipv="${attr}" data-val="${val}">${label}</button>`;
   const tf = v.weekly ? "w" : "d";
   const maBtns = IPV_MAS[tf].map(([ot, op], i) =>
     btn(`ma_${tf}${i}`, v.ma[tf][i] ? "0" : "1", v.ma[tf][i], `${ot.toUpperCase()} ${op}`)).join("");
   return `<div class="lead-bar ip-view-bar">
-      <span class="lead-group"><span class="xaxis-toggle-label">${de ? "Ansicht" : "View"}</span>
-        ${btn("charts", "0", !v.charts, de ? "Liste" : "List")}${btn("charts", "1", v.charts, "Charts")}</span>
+      ${viewToggle ? `<span class="lead-group"><span class="xaxis-toggle-label">${de ? "Ansicht" : "View"}</span>
+        ${btn("charts", "0", !v.charts, de ? "Liste" : "List")}${btn("charts", "1", v.charts, "Charts")}</span>` : ""}
       ${v.charts ? `<span class="lead-group"><span class="xaxis-toggle-label">${de ? "Zeitebene" : "Timeframe"}</span>
         ${btn("tf", "d", !v.weekly, de ? "Täglich" : "Daily")}${btn("tf", "w", v.weekly, de ? "Wöchentlich" : "Weekly")}</span>
       <span class="lead-group"><span class="xaxis-toggle-label">MAs</span>${maBtns}</span>` : ""}
@@ -4559,12 +4559,16 @@ function scrResultsHtml(de) {
       : `<div class="table-scroll scr-table-wrap"><table class="lead-table scr-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   return `<div class="scr-results__head">
       <div class="scr-count"><b>${_scrLast.length}</b> <span class="lead-dim">${de ? "Treffer von" : "matches of"} ${_scrRows.length}${scrNoCap() ? ` · ${de ? `Market Cap fehlt für ${scrNoCap()} Aktien (fallen bei Market-Cap-Filtern durch)` : `market cap missing for ${scrNoCap()} stocks (fail market-cap filters)`}` : ""}</span></div>
+      <span class="scr-viewseg" role="group" aria-label="${de ? "Ansicht" : "View"}">
+        <button class="${v.charts ? "" : "on"}" data-ipv="charts" data-val="0">☰ ${de ? "Liste" : "List"}</button>
+        <button class="${v.charts ? "on" : ""}" data-ipv="charts" data-val="1">▦ Charts</button>
+      </span>
       <span class="lead-actions">
         <button class="top20-btn scr-txt-btn" title="${de ? "TradingView: Watchlist → Liste importieren" : "TradingView: watchlist → import list"}">⬇ .txt</button>
         <button class="top20-btn scr-copy-btn">⧉ ${de ? "Kopieren" : "Copy"}</button>
       </span>
     </div>
-    ${ipViewBarHtml(v, de)}
+    ${ipViewBarHtml(v, de, "", { viewToggle: false })}
     ${content}`;
 }
 
