@@ -15,7 +15,6 @@ THEMATIC_ETFS = [
     {"ticker": "IVES", "name": "Dan Ives Wedbush AI Revolution",         "theme": "AI & Tech",        "priority": 2},
     {"ticker": "CHAT", "name": "Roundhill Generative AI & Tech",         "theme": "AI & Tech",        "priority": 2},
     {"ticker": "HUMN", "name": "Tema Humanoid Robotics & AI",            "theme": "AI & Tech",        "priority": 2},
-    {"ticker": "IRBO", "name": "iShares Robotics & AI",                  "theme": "AI & Tech",        "priority": 3},
     {"ticker": "THNQ", "name": "ROBO Global Artificial Intelligence",    "theme": "AI & Tech",        "priority": 3},
 
     # ── SEMICONDUCTORS ─────────────────────────────────────────
@@ -33,7 +32,6 @@ THEMATIC_ETFS = [
 
     # ── DIGITAL INFRASTRUCTURE ─────────────────────────────────
     {"ticker": "DTCR", "name": "Global X Data Center & Digital Infra",   "theme": "Digital Infra",    "priority": 1},
-    {"ticker": "VPN",  "name": "Global X Data Center REITs & Digital",   "theme": "Digital Infra",    "priority": 2},
 
     # ── CLOUD & SAAS ───────────────────────────────────────────
     {"ticker": "CLOU", "name": "Global X Cloud Computing",               "theme": "Cloud & SaaS",     "priority": 1},
@@ -56,7 +54,6 @@ THEMATIC_ETFS = [
     {"ticker": "PAVE", "name": "Global X U.S. Infrastructure Dev.",      "theme": "Infrastructure",   "priority": 1},
     {"ticker": "IFRA", "name": "iShares U.S. Infrastructure",            "theme": "Infrastructure",   "priority": 1},
     {"ticker": "GRID", "name": "First Trust Nasdaq Clean Edge Grid",     "theme": "Infrastructure",   "priority": 2},
-    {"ticker": "AMPS", "name": "Pacer American Energy Independence",     "theme": "Infrastructure",   "priority": 2},
 
     # ── DEFENSE & SPACE ────────────────────────────────────────
     {"ticker": "SHLD", "name": "Global X Defense Tech",                  "theme": "Defense",          "priority": 1},
