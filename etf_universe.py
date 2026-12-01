@@ -141,6 +141,43 @@ THEMATIC_ETFS = [
 
     # ── MEDTECH ────────────────────────────────────────────────
     {"ticker": "IHI",  "name": "iShares U.S. Medical Devices",          "theme": "Medtech",         "priority": 1},
+
+    # ── METALS & MINING ────────────────────────────────────────
+    {"ticker": "XME",  "name": "SPDR S&P Metals & Mining",              "theme": "Metals & Mining",     "priority": 1},
+
+    # ── TRANSPORTATION ─────────────────────────────────────────
+    {"ticker": "IYT",  "name": "iShares U.S. Transportation",           "theme": "Transportation",      "priority": 1},
+
+    # ── INSURANCE ──────────────────────────────────────────────
+    {"ticker": "KIE",  "name": "SPDR S&P Insurance",                    "theme": "Insurance",           "priority": 1},
+
+    # ── HEALTHCARE PROVIDERS ───────────────────────────────────
+    {"ticker": "IHF",  "name": "iShares U.S. Healthcare Providers",     "theme": "Healthcare Providers", "priority": 1},
+
+    # ── PHARMA ─────────────────────────────────────────────────
+    {"ticker": "IHE",  "name": "iShares U.S. Pharmaceuticals",          "theme": "Pharma",              "priority": 1},
+    {"ticker": "XPH",  "name": "SPDR S&P Pharmaceuticals",              "theme": "Pharma",              "priority": 2},
+
+    # ── CAPITAL MARKETS ────────────────────────────────────────
+    {"ticker": "IAI",  "name": "iShares U.S. Broker-Dealers & Exchanges", "theme": "Capital Markets",     "priority": 1},
+
+    # ── INTERNET ───────────────────────────────────────────────
+    {"ticker": "FDN",  "name": "First Trust Dow Jones Internet",        "theme": "Internet",            "priority": 1},
+
+    # ── REITS ──────────────────────────────────────────────────
+    {"ticker": "VNQ",  "name": "Vanguard Real Estate",                  "theme": "REITs",               "priority": 1},
+    {"ticker": "REM",  "name": "iShares Mortgage Real Estate",          "theme": "REITs",               "priority": 2},
+
+    # ── NATURAL GAS ────────────────────────────────────────────
+    {"ticker": "UNG",  "name": "United States Natural Gas Fund",        "theme": "Natural Gas",         "priority": 1},
+    {"ticker": "FCG",  "name": "First Trust Natural Gas",               "theme": "Natural Gas",         "priority": 1},
+
+    # ── CRUDE OIL ──────────────────────────────────────────────
+    {"ticker": "USO",  "name": "United States Oil Fund",                "theme": "Crude Oil",           "priority": 1},
+
+    # ── AGRICULTURE ────────────────────────────────────────────
+    {"ticker": "MOO",  "name": "VanEck Agribusiness",                   "theme": "Agriculture",         "priority": 1},
+    {"ticker": "DBA",  "name": "Invesco DB Agriculture",                "theme": "Agriculture",         "priority": 1},
 ]
 
 # Quick lookups
