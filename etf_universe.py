@@ -56,12 +56,14 @@ THEMATIC_ETFS = [
     {"ticker": "IFRA", "name": "iShares U.S. Infrastructure",            "theme": "Infrastructure",   "priority": 1},
     {"ticker": "GRID", "name": "First Trust Nasdaq Clean Edge Grid",     "theme": "Infrastructure",   "priority": 2},
 
-    # ── DEFENSE & SPACE ────────────────────────────────────────
+    # ── DEFENSE ────────────────────────────────────────────────
     {"ticker": "SHLD", "name": "Global X Defense Tech",                  "theme": "Defense",          "priority": 1},
     {"ticker": "ITA",  "name": "iShares U.S. Aerospace & Defense",       "theme": "Defense",          "priority": 1},
     {"ticker": "XAR",  "name": "SPDR S&P Aerospace & Defense",           "theme": "Defense",          "priority": 1},
-    {"ticker": "UFO",  "name": "Procure Space",                          "theme": "Defense",          "priority": 2},
-    {"ticker": "ARKX", "name": "ARK Space Exploration & Innovation",     "theme": "Defense",          "priority": 2},
+
+    # ── SPACE ──────────────────────────────────────────────────
+    {"ticker": "UFO",  "name": "Procure Space",                          "theme": "Space",            "priority": 1},
+    {"ticker": "ARKX", "name": "ARK Space Exploration & Innovation",     "theme": "Space",            "priority": 1},
 
     # ── BIOTECH & GENOMICS ─────────────────────────────────────
     {"ticker": "ARKG", "name": "ARK Genomic Revolution",                 "theme": "Biotech",          "priority": 1},
