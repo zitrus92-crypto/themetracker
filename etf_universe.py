@@ -1,6 +1,9 @@
 # encoding: utf-8
 """
 Thematic ETF Universe — shared across scraper and frontend.
+
+QUELLE fuer themetracker UND trading-desk: nur hier bearbeiten.
+trading-desk holt diese Datei vor jedem daily.yml-Lauf per raw.githubusercontent.
 Priority 1 = core signal ETFs (used for theme aggregation)
 Priority 2/3 = supplementary (shown in detail view)
 """
