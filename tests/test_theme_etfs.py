@@ -40,7 +40,11 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(down["stage"], "4")
 
     def test_no_last_close(self):
-        self.assertIsNone(te.metrics(self._bars([10.0] * 299 + [None])))
+        # Benchmark hat schon heute, ETF noch nicht -> Vortag zaehlt.
+        m = te.metrics(self._bars([10.0] * 298 + [11.0, None]))
+        self.assertEqual(m["px"], 11.0)
+        # Laenger kein Kurs -> ausblenden.
+        self.assertIsNone(te.metrics(self._bars([10.0] * 296 + [None] * 4)))
 
 
 class TestBuildOut(unittest.TestCase):

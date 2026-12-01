@@ -101,6 +101,50 @@ THEMATIC_ETFS = [
     {"ticker": "IBIT", "name": "iShares Bitcoin Trust",                  "theme": "Crypto",           "priority": 1},
     {"ticker": "GBTC", "name": "Grayscale Bitcoin Trust",                "theme": "Crypto",           "priority": 1},
     {"ticker": "ARKK", "name": "ARK Innovation",                         "theme": "Crypto",           "priority": 2},
+
+    # ── OIL & GAS ──────────────────────────────────────────────
+    {"ticker": "XLE",  "name": "Energy Select Sector SPDR",             "theme": "Oil & Gas",       "priority": 1},
+    {"ticker": "XOP",  "name": "SPDR S&P Oil & Gas E&P",                "theme": "Oil & Gas",       "priority": 1},
+    {"ticker": "OIH",  "name": "VanEck Oil Services",                   "theme": "Oil & Gas",       "priority": 2},
+
+    # ── HOMEBUILDERS ───────────────────────────────────────────
+    {"ticker": "ITB",  "name": "iShares U.S. Home Construction",        "theme": "Homebuilders",    "priority": 1},
+    {"ticker": "XHB",  "name": "SPDR S&P Homebuilders",                 "theme": "Homebuilders",    "priority": 1},
+
+    # ── REGIONAL BANKS ─────────────────────────────────────────
+    {"ticker": "KRE",  "name": "SPDR S&P Regional Banking",             "theme": "Regional Banks",  "priority": 1},
+    {"ticker": "KBE",  "name": "SPDR S&P Bank",                         "theme": "Regional Banks",  "priority": 2},
+
+    # ── SOFTWARE ───────────────────────────────────────────────
+    {"ticker": "IGV",  "name": "iShares Expanded Tech-Software",        "theme": "Software",        "priority": 1},
+
+    # ── CHINA INTERNET ─────────────────────────────────────────
+    {"ticker": "KWEB", "name": "KraneShares CSI China Internet",        "theme": "China Internet",  "priority": 1},
+
+    # ── RETAIL ─────────────────────────────────────────────────
+    {"ticker": "XRT",  "name": "SPDR S&P Retail",                       "theme": "Retail",          "priority": 1},
+
+    # ── SOLAR ──────────────────────────────────────────────────
+    {"ticker": "TAN",  "name": "Invesco Solar",                         "theme": "Solar",           "priority": 1},
+
+    # ── AIRLINES ───────────────────────────────────────────────
+    {"ticker": "JETS", "name": "U.S. Global Jets",                      "theme": "Airlines",        "priority": 1},
+
+    # ── PRECIOUS METALS ────────────────────────────────────────
+    {"ticker": "GLD",  "name": "SPDR Gold Shares",                      "theme": "Precious Metals", "priority": 1},
+    {"ticker": "SLV",  "name": "iShares Silver Trust",                  "theme": "Precious Metals", "priority": 1},
+
+    # ── UTILITIES ──────────────────────────────────────────────
+    {"ticker": "XLU",  "name": "Utilities Select Sector SPDR",          "theme": "Utilities",       "priority": 1},
+
+    # ── BITCOIN MINERS ─────────────────────────────────────────
+    {"ticker": "WGMI", "name": "CoinShares Bitcoin Mining",             "theme": "Bitcoin Miners",  "priority": 1},
+
+    # ── CANNABIS ───────────────────────────────────────────────
+    {"ticker": "MSOS", "name": "AdvisorShares Pure US Cannabis",        "theme": "Cannabis",        "priority": 1},
+
+    # ── MEDTECH ────────────────────────────────────────────────
+    {"ticker": "IHI",  "name": "iShares U.S. Medical Devices",          "theme": "Medtech",         "priority": 1},
 ]
 
 # Quick lookups
