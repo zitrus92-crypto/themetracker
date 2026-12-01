@@ -50,8 +50,6 @@ THEMATIC_ETFS = [
     # ── CLEAN ENERGY ───────────────────────────────────────────
     {"ticker": "ICLN", "name": "iShares Global Clean Energy",            "theme": "Clean Energy",     "priority": 1},
     {"ticker": "QCLN", "name": "First Trust Nasdaq Clean Edge Energy",   "theme": "Clean Energy",     "priority": 1},
-    {"ticker": "CNRG", "name": "SPDR S&P Kensho Clean Power",            "theme": "Clean Energy",     "priority": 2},
-    {"ticker": "ACES", "name": "ALPS Clean Energy",                      "theme": "Clean Energy",     "priority": 2},
 
     # ── INFRASTRUCTURE ─────────────────────────────────────────
     {"ticker": "PAVE", "name": "Global X U.S. Infrastructure Dev.",      "theme": "Infrastructure",   "priority": 1},
@@ -73,10 +71,8 @@ THEMATIC_ETFS = [
     {"ticker": "IDNA", "name": "iShares Genomics Immunology Healthcare", "theme": "Biotech",          "priority": 2},
 
     # ── EV & MOBILITY ──────────────────────────────────────────
-    {"ticker": "DRIV", "name": "Global X Autonomous & Electric Vehicles","theme": "EV & Mobility",    "priority": 1},
     {"ticker": "IDRV", "name": "iShares Self-Driving EV & Tech",         "theme": "EV & Mobility",    "priority": 1},
     {"ticker": "LIT",  "name": "Global X Lithium & Battery Tech",        "theme": "EV & Mobility",    "priority": 1},
-    {"ticker": "KARS", "name": "KraneShares Electric Vehicles",          "theme": "EV & Mobility",    "priority": 2},
 
     # ── FINTECH & BLOCKCHAIN ───────────────────────────────────
     {"ticker": "FINX", "name": "Global X FinTech",                       "theme": "Fintech",          "priority": 1},
