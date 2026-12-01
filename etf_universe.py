@@ -24,6 +24,9 @@ THEMATIC_ETFS = [
     {"ticker": "FTXL", "name": "First Trust Nasdaq Semiconductor",       "theme": "Semiconductors",   "priority": 2},
     {"ticker": "SOXQ", "name": "Invesco PHLX Semiconductor",             "theme": "Semiconductors",   "priority": 2},
 
+    # ── QUANTUM ────────────────────────────────────────────────
+    {"ticker": "QTUM", "name": "Defiance Quantum",                       "theme": "Quantum",          "priority": 1},
+
     # ── CYBERSECURITY ──────────────────────────────────────────
     {"ticker": "CIBR", "name": "First Trust Nasdaq Cybersecurity",       "theme": "Cybersecurity",    "priority": 1},
     {"ticker": "HACK", "name": "ETFMG Prime Cyber Security",             "theme": "Cybersecurity",    "priority": 1},
