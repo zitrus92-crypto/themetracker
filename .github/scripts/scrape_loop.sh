@@ -60,8 +60,19 @@ commit_and_push() {
   local msg
   msg="data: update $(TZ='America/New_York' date '+%Y-%m-%d %H:%M %Z')"
 
+  # Nur Dateien, die DIESER Durchlauf geaendert hat. Alles andere in DATA_PATHS
+  # ist Stand vom Job-Start und wuerde sonst nach dem Reset auf origin einen
+  # zwischenzeitlich gepushten neueren Stand ueberschreiben (01.12.2026:
+  # theme_etfs.json mit 59 ETFs von altem 7-ETF-Stand ueberbuegelt).
+  local changed=()
+  mapfile -t changed < <(git ls-files -m -o --exclude-standard -- "${DATA_PATHS[@]}")
+  if [ "${#changed[@]}" -eq 0 ]; then
+    echo "Keine Datenaenderung — nichts zu committen."
+    return 0
+  fi
+
   for attempt in 1 2 3; do
-    git add "${DATA_PATHS[@]}"
+    git add -- "${changed[@]}"
     if git diff --staged --quiet; then
       echo "Keine Datenaenderung — nichts zu committen."
       return 0
@@ -82,6 +93,13 @@ commit_and_push() {
     echo "Push abgelehnt (Versuch ${attempt}) — setze auf origin/${GITHUB_REF_NAME} neu auf."
     git fetch -q origin "${GITHUB_REF_NAME}" || continue
     git reset -q --mixed "origin/${GITHUB_REF_NAME}"
+    # Nicht von uns geaenderte Datendateien auf den Remote-Stand bringen, damit
+    # Working Tree und spaetere Durchlaeufe nicht auf veralteten Dateien sitzen.
+    local f stale=()
+    while IFS= read -r f; do
+      [[ " ${changed[*]} " == *" ${f} "* ]] || stale+=("${f}")
+    done < <(git ls-files -m -- "${DATA_PATHS[@]}")
+    [ "${#stale[@]}" -eq 0 ] || git checkout -q -- "${stale[@]}"
   done
 
   echo "Push nach 3 Versuchen fehlgeschlagen." >&2
