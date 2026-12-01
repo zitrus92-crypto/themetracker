@@ -204,6 +204,20 @@ def build(universe=THEMATIC_ETFS, cfg=CFG) -> dict | None:
         bars = _download(tickers, cfg)
     except Exception as e:
         print(f"    WARNING: Themen-ETF-Abruf fehlgeschlagen ({e})")
+        bars = {}
+    # Yahoo liefert beim Sammelabruf oft nur einen Teil (Throttling) -> Rest in kleinen Paketen nachladen.
+    for attempt in range(3):
+        missing = [t for t in tickers if t not in bars]
+        if not missing:
+            break
+        time.sleep(10 * (attempt + 1))
+        for i in range(0, len(missing), 10):
+            try:
+                bars.update(_download(missing[i:i + 10], cfg))
+            except Exception as e:
+                print(f"    WARNING: Nachladen {missing[i:i + 10]} fehlgeschlagen ({e})")
+    if len(bars) < len(tickers) // 2:
+        print(f"    WARNING: nur {len(bars)}/{len(tickers)} Themen-ETFs mit Kurs — alte Datei bleibt.")
         return None
     rows = {}
     for tk, b in bars.items():
