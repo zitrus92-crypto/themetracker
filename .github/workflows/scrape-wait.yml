@@ -37,7 +37,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           START_UTC: '13:45'   # vor 09:30 EDT / 08:45 EST; scrape_loop.sh taktet ab dann selbst
-          LATEST_UTC: '19:00'  # bis hierhin lohnt ein sofortiger Start noch heute
+          LATEST_UTC: '21:30'  # bis hierhin lohnt ein sofortiger Start noch heute (Post-Close!)
           MAX_SLEEP: '19800'   # 5h30 pro Etappe, unter dem 6-h-Job-Limit
         run: |
           now=$(date -u +%s)
@@ -62,6 +62,22 @@ jobs:
             exit 0
           fi
 
-          [ "${remaining}" -gt 0 ] && sleep "${remaining}"
+          if [ "${remaining}" -gt 0 ]; then
+            sleep "${remaining}"
+          else
+            sleep 600  # Sofortstart: Abstand halten, falls der letzte Lauf an einem Fehler starb
+          fi
+
+          # Der Wecker wird vom rearm-Job eines NOCH LAUFENDEN scrape.yml-Runs
+          # gestellt. Sofort zu dispatchen hiess: der Guard des Nachfolgers sieht
+          # den Vorgaenger als aktiv, beendet sich, und die Kette ist gerissen
+          # (02.12.2026). Deshalb erst warten (max. 15 min, Job-Limit).
+          for _ in $(seq 15); do
+            running=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/scrape.yml/runs?status=in_progress" --jq '.total_count') || running=0
+            [ "${running}" -eq 0 ] && break
+            echo "scrape.yml laeuft noch — warte 60 s."
+            sleep 60
+          done
+
           echo "Zielzeit erreicht — starte scrape.yml."
           gh workflow run scrape.yml --ref "${GITHUB_REF_NAME}"
