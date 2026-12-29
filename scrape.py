@@ -8,6 +8,7 @@ Fetches Finviz industry data AND Finviz thematic map data in parallel, writes:
   docs/regime.json      — daily Regime-Gate states (header badge)
   docs/tickers.json     — Einzelaktien-Bubble-Chart der stärksten Gruppen (Tickers-Tab)
   docs/data/theme_etfs.json — Themen-ETFs-Tab
+  docs/data/ticker_lists.json — letzte gueltige Tickerlisten (Rueckfall bei Finviz-403)
 """
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -16,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import scraper
 import theme_etfs
+import ticker_cache
 import ticker_metrics
 from market_calendar import is_trading_day
 from scores import compute_scores
@@ -201,6 +203,16 @@ def main():
                     print(f"  WARNING: ETF perf fetch failed: {e}")
                 else:
                     print(f"  WARNING: Regime fetch failed: {e}")
+
+    # ── Leere Tickerlisten aus dem letzten gueltigen Stand fuellen ────────────
+    groups = {}
+    if scored:
+        groups["industries"] = scored
+    if etf_payload:
+        groups["themes"] = etf_payload["themes"]
+        groups["subnodes"] = etf_payload["subnodes"]
+    if groups:
+        ticker_cache.apply(groups)
 
     # ── Write data.json ───────────────────────────────────────────────────────
     if scored:

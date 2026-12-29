@@ -1310,10 +1310,7 @@ function showToast(msg) {
 // Build a structured JSON array for the currently selected rows and copy it to
 // the clipboard. `rows` is an array of {name, score, accel, ranks?, perfs, tickers}
 // objects (already shaped by the caller). Each row keeps its own ticker grouping.
-// Eine Theme-Zeile des JSON-Exports (Themes-Tab UND Leading-Stocks-Tab).
-// Felder bis "tickers" sind Schema v1 und bleiben unverändert; ab v2 kommen
-// leading_breadth + leaders hinzu (null, solange die Leader-Daten nicht
-// geladen sind — der Leading-Stocks-Tab lädt sie beim ersten Öffnen).
+// Eine Theme-Zeile des JSON-Exports (Themes-Tab).
 function themeExportRow(name) {
   const row  = _etfData?.themes?.[name];
   if (!row) return null;
@@ -1337,7 +1334,9 @@ function themeExportRow(name) {
     breadthDelta: m?.breadthDelta ?? null,
     concentration: m?.concentration ?? null,
     tickers: row.tickers ?? [],
-    ...leadersExportFields(name),
+    // Leader-Daten liegen nur noch im privaten Repo; Felder bleiben fuer Schema v2.
+    leading_breadth: null,
+    leaders: null,
   };
 }
 
@@ -1602,7 +1601,7 @@ function updateSubSelectionBar() {
 function renderEtfList(data) {
   const tbody = document.getElementById("etf-list-body");
   if (!data || !data.subnodes) {
-    tbody.innerHTML = `<tr><td colspan="${_labMode ? 17 : 13}" class="empty-msg">${t("etfNoData")}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="13" class="empty-msg">${t("etfNoData")}</td></tr>`;
     return;
   }
 

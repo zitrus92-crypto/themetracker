@@ -2,6 +2,7 @@ import csv
 import io
 import json
 import re
+import threading
 import time
 import requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -449,6 +450,29 @@ def _theme_slug_for_screener(display_name: str) -> str:
     return re.sub(r'[^a-z0-9]', '', display_name.lower())
 
 
+# Sperrt Finviz den Runner, kommt auf JEDEN Screener-Abruf 403. Dann nach
+# wenigen Versuchen aufhoeren statt 452 Gruppen x 3 Versuche (~50 min) weiter
+# anzufragen; die Listen kommen aus ticker_cache.
+MAX_CONSECUTIVE_403 = 10
+_consecutive_403 = 0
+_lock_403 = threading.Lock()
+
+
+def _screener_blocked() -> bool:
+    return _consecutive_403 >= MAX_CONSECUTIVE_403
+
+
+def _note_screener_status(status: int) -> None:
+    global _consecutive_403
+    with _lock_403:
+        if status == 403:
+            _consecutive_403 += 1
+            if _consecutive_403 == MAX_CONSECUTIVE_403:
+                print("      WARNING: Finviz sperrt diesen Runner (403) — weitere Ticker-Abrufe entfallen.")
+        elif status == 200:
+            _consecutive_403 = 0
+
+
 def _fetch_tickers_for_slug(slug: str, filter_prefix: str = "theme") -> list[str]:
     """
     Fetch all stock tickers for a Finviz theme or sub-theme via the bubble-chart
@@ -461,8 +485,11 @@ def _fetch_tickers_for_slug(slug: str, filter_prefix: str = "theme") -> list[str
     url = f"https://finviz.com/screener.ashx?v=410&f={filter_prefix}_{slug}&r=1"
 
     for attempt in range(MAX_RETRIES):
+        if _screener_blocked():
+            return []
         try:
             resp = requests.get(url, headers=HEADERS, timeout=15)
+            _note_screener_status(resp.status_code)
             if resp.status_code == 429:
                 wait = 8 * (attempt + 1)
                 print(f"      429 rate-limit [{slug}], retrying in {wait}s…")
@@ -591,7 +618,7 @@ def fetch_themes_data() -> dict:
         except Exception as e:
             themes_out[theme]["tickers"] = []
             print(f"      WARNING: ticker fetch failed for {theme}: {e}")
-        if idx < len(theme_list) - 1:
+        if idx < len(theme_list) - 1 and not _screener_blocked():
             time.sleep(1.2)  # polite gap between themes
 
     total_tickers = sum(len(themes_out[t]["tickers"]) for t in themes_out)
@@ -609,7 +636,7 @@ def fetch_themes_data() -> dict:
         except Exception as e:
             subnodes[key]["tickers"] = []
             print(f"      WARNING: ticker fetch failed for sub-theme {key}: {e}")
-        if idx < len(subnode_list) - 1:
+        if idx < len(subnode_list) - 1 and not _screener_blocked():
             time.sleep(1.0)  # polite gap between sub-themes
 
     sub_total = sum(len(subnodes[k]["tickers"]) for k in subnodes)
